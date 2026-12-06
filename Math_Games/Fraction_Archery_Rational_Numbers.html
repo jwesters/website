@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Fraction Archery: Rational Numbers</title>
+<style>
+  :root{
+    --bg:#f4f7fb; --card:#ffffff; --ink:#172033; --muted:#6b7280;
+    --accent:#4169e1; --accent2:#14b8a6; --danger:#dc2626;
+    --good:#16803a; --line:#d9e0ea; --shadow:0 16px 40px rgba(28,39,68,.12);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:linear-gradient(180deg,#eef4ff 0%,var(--bg) 45%,#eef7f5 100%)}
+  body{min-height:100vh}
+  button,input{font:inherit}
+  button{cursor:pointer}
+  .app{width:min(1180px,96vw);margin:0 auto;padding:28px 0 40px}
+  .screen{display:none}
+  .screen.active{display:block}
+  .screen.hero.active{display:flex}
+  .panel{background:rgba(255,255,255,.96);border:1px solid rgba(255,255,255,.7);box-shadow:var(--shadow);border-radius:24px;padding:28px}
+  .hero{min-height:calc(100vh - 68px);align-items:center;justify-content:center}
+  .hero-card{width:min(720px,94vw);text-align:center}
+  h1{font-size:clamp(2.5rem,6vw,4.8rem);margin:0 0 8px;letter-spacing:-.05em}
+  .subtitle{font-size:1.15rem;color:var(--muted);margin:0 auto 28px;max-width:600px}
+  .seed-row{display:grid;grid-template-columns:1fr auto;gap:10px;max-width:520px;margin:20px auto}
+  .seed-row input{width:100%;padding:14px 16px;border:2px solid var(--line);border-radius:14px;background:#fff}
+  .btn{border:0;border-radius:14px;padding:13px 18px;font-weight:800;transition:.15s transform,.15s opacity,.15s background}
+  .btn:hover{transform:translateY(-1px)}
+  .btn:active{transform:translateY(0)}
+  .btn.primary{background:var(--accent);color:white}
+  .btn.secondary{background:#e8eefc;color:#2747a6}
+  .btn.teal{background:var(--accent2);color:#063c35}
+  .btn.ghost{background:#f2f4f8;color:#344054}
+  .btn.danger{background:#fee2e2;color:#991b1b}
+  .btn.new-game{background:#f59e0b;color:#3b2500}
+  .btn.menu-color{background:#8b5cf6;color:#ffffff}
+  .start-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+  .tiny{font-size:.9rem;color:var(--muted)}
+  .game-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
+  .brand{font-size:1.7rem;font-weight:900;letter-spacing:-.03em}
+  .seed-chip{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px 10px 8px 14px}
+  .seed-chip strong{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .rules-strip{background:#fff9d8;border:1px solid #f5dc76;border-radius:16px;padding:12px 16px;margin-bottom:18px;text-align:center;font-weight:700}
+  .targets{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .target-card{background:#fff;border:2px solid #e6ebf2;border-radius:22px;padding:22px;text-align:center;box-shadow:0 8px 20px rgba(30,41,59,.06);min-width:0}
+  .target-label{font-size:.82rem;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:900}
+  .target-value{font-size:clamp(2.5rem,5vw,4.2rem);font-weight:950;letter-spacing:-.05em;margin:6px 0 18px}
+  .fraction{display:grid;grid-template-rows:72px 3px 72px;gap:10px;justify-content:center}
+  .frac-slot{width:96px;height:72px;border:3px dashed #bcc8dc;border-radius:15px;display:flex;align-items:center;justify-content:center;font-size:2rem;font-weight:900;background:#f8faff;transition:.15s}
+  .frac-slot.active{border-color:var(--accent);background:#eef3ff;box-shadow:0 0 0 4px rgba(65,105,225,.12)}
+  .frac-slot.invalid{border-color:var(--danger);background:#fff1f2}
+  .frac-line{height:3px;background:#243047;border-radius:99px;width:108px;align-self:center}
+  .bank-wrap{margin-top:18px}
+  .bank-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+  .bank{display:grid;grid-template-columns:repeat(10,minmax(50px,1fr));gap:10px}
+  .number-tile{min-height:58px;border:0;border-radius:15px;background:#e7eefc;color:#173e96;font-size:1.25rem;font-weight:950;box-shadow:inset 0 0 0 2px #cad7f4}
+  .number-tile.used{opacity:.24;cursor:not-allowed;filter:grayscale(.4)}
+  .number-tile.selected{outline:4px solid rgba(65,105,225,.22)}
+  .game-actions{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:22px}
+  .message{min-height:24px;text-align:center;margin-top:12px;font-weight:800}
+  .message.error{color:var(--danger)}
+  .results-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  .score-card,.best-card{background:white;border:1px solid var(--line);border-radius:20px;padding:22px}
+  .score-big{font-size:clamp(3rem,8vw,5.5rem);font-weight:950;letter-spacing:-.06em;color:var(--accent);margin:6px 0}
+  .result-row{display:grid;grid-template-columns:1fr auto auto;gap:10px;padding:12px 0;border-bottom:1px solid #edf0f5;align-items:center}
+  .result-row:last-child{border-bottom:0}
+  .result-row .frac{font-weight:900}
+  .result-row .diff{font-variant-numeric:tabular-nums;color:var(--muted)}
+  .best-total{font-weight:950;font-size:1.35rem;margin-top:14px}
+  .result-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+  .help{margin-top:14px;border-top:1px solid #edf0f5;padding-top:14px}
+  .help summary{cursor:pointer;font-weight:900}
+  .help p{color:var(--muted);line-height:1.55}
+  .hero{min-height:100vh;align-items:center;justify-content:center;padding:24px 0}
+  .hero.active{display:flex}
+  .menu-actions{flex-direction:column;align-items:center}
+  .menu-actions .btn{min-width:180px}
+  .always-open{margin-top:18px}
+  .help-title{font-weight:900;margin-bottom:10px}
+  .modal-backdrop{position:fixed;inset:0;background:rgba(17,24,39,.42);display:none;align-items:center;justify-content:center;padding:20px;z-index:1000}
+  .modal-backdrop.open{display:flex}
+  .seed-modal{width:min(460px,94vw);background:#fff;border-radius:22px;padding:24px;box-shadow:0 24px 70px rgba(15,23,42,.28);text-align:center}
+  .seed-modal h2{margin:0 0 8px;font-size:1.8rem}
+  .seed-modal p{margin:0 0 16px;color:var(--muted)}
+  .seed-modal input{width:100%;padding:14px 16px;border:2px solid var(--line);border-radius:14px;background:#fff}
+  .modal-actions{display:flex;justify-content:center;gap:10px;margin-top:16px;flex-wrap:wrap}
+  /* Keep the seeded challenge comparison clearly visible without revealing a solution. */
+  .gap-summary{margin-top:18px;border-top:1px solid #edf0f5;padding-top:16px;font-size:1rem;line-height:1.5}
+  .gap-summary strong{color:#173e96;font-variant-numeric:tabular-nums}
+  .hidden-solution{margin-top:16px;padding:17px 18px;border:1px solid #d9e0ea;border-radius:14px;background:#f7f9fd;color:#344054;line-height:1.5}
+  .hidden-solution strong{display:block;color:#172033;margin-bottom:3px}
+  @media(max-width:800px){
+    .app{width:min(96vw,760px);padding:14px 0 26px}
+    .panel{padding:18px;border-radius:20px}
+    .targets{grid-template-columns:1fr}
+    .target-card{display:grid;grid-template-columns:1fr 130px;align-items:center;text-align:left;padding:16px}
+    .target-value{margin:4px 0 0;font-size:2.6rem}
+    .fraction{justify-self:center}
+    .bank{grid-template-columns:repeat(5,1fr)}
+    .results-grid{grid-template-columns:1fr}
+    .game-header{align-items:flex-start}
+  }
+  @media(max-width:480px){
+    .seed-row{grid-template-columns:1fr}
+    .target-card{grid-template-columns:1fr 115px}
+    .frac-slot{width:82px;height:62px}
+    .fraction{grid-template-rows:62px 3px 62px}
+    .frac-line{width:92px}
+    .game-header{flex-direction:column}
+    .result-row{grid-template-columns:1fr auto;gap:4px 10px}
+    .result-row .diff{grid-column:2}
+  }
+
+  .hero-subtitle{display:block;font-size:.49em;letter-spacing:-.025em;color:var(--accent);margin:4px 0 12px}
+  .game-header{align-items:center;flex-direction:row;flex-wrap:wrap;margin-bottom:12px}
+  .brand{font-size:1.35rem;line-height:1.1}.brand span{display:block;color:var(--muted);font-size:.8rem;letter-spacing:0;margin-top:4px}
+  .seed-chip{min-width:0;max-width:100%;padding:4px 5px 4px 10px;font-size:.8rem}.seed-chip strong{overflow-wrap:anywhere;min-width:0}.seed-copy{padding:7px 10px;font-size:.8rem;flex-shrink:0}
+  .targets{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .target-card{display:block;text-align:center;padding:17px 8px}
+  .target-value{margin:4px 0 12px;font-size:clamp(2.1rem,4.8vw,3.8rem);font-variant-numeric:tabular-nums}
+  .fraction-wrap{display:flex;align-items:center;justify-content:center;gap:9px;padding-right:24px}
+  .fraction{grid-template-rows:56px 3px 56px;gap:7px;justify-items:center}
+  .frac-slot{width:82px;height:56px;font-size:1.65rem;color:var(--ink);padding:0;touch-action:manipulation}
+  .frac-line{width:90px}
+  .sign-slot,.sign-tile{width:43px;height:43px;border:2px dashed #bcc8dc;border-radius:11px;background:#f8faff;color:#77859e;font-weight:900;font-size:1.8rem;line-height:1;padding:0;touch-action:manipulation}
+  .sign-slot{appearance:none;-webkit-appearance:none;display:grid;place-items:center;flex-shrink:0;position:relative}
+  .sign-slot.filled{color:#173e96;background:#e7eefc;border:2px solid #cad7f4}
+  .sign-mark{display:block;width:48%;height:4px;background:currentColor;border-radius:1px;pointer-events:none}
+  .sign-slot:not(.filled) > *{display:none!important}
+  .sign-slot::before,.sign-slot::after{content:none!important}
+  .sign-tile{background:#e7eefc;color:#173e96;border:2px solid #cad7f4}
+  .sign-slot.drop-hover,.frac-slot.drop-hover,.sign-tile.selected{outline:3px solid var(--accent);outline-offset:2px}
+  .sign-tile:disabled{opacity:.26;cursor:not-allowed}
+  .sign-bank{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #e6ebf2;margin-top:14px;padding-top:12px}
+  .sign-tiles{display:flex;gap:8px}.sign-hint{margin-left:auto}
+  .bank-wrap{padding:18px;margin-top:12px}.number-tile{touch-action:manipulation;min-height:48px}
+  .game-actions{margin-top:13px}.message{min-height:0;margin-top:8px}.message:empty{display:none}
+  .rules-strip{margin-bottom:12px;padding:10px;font-size:.93rem}
+  button:focus-visible{outline:3px solid #4169e1;outline-offset:3px}
+  @media(max-width:800px){.targets{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.target-card{padding:10px 5px}.target-value{font-size:2.35rem;margin:2px 0 8px}.fraction{grid-template-rows:42px 3px 42px;gap:5px}.frac-slot{height:42px;width:70px;font-size:1.35rem}.frac-line{width:76px}.fraction-wrap{gap:7px;padding-right:14px}.sign-slot,.sign-tile{width:38px;height:38px;font-size:1.5rem}.bank-wrap{padding:12px}.bank{gap:6px}.number-tile{min-height:38px;border-radius:10px}.sign-bank{margin-top:9px;padding-top:8px;gap:8px}.sign-hint{display:none}.bank-title{margin-bottom:7px}.game-actions{margin-top:9px}.game-actions .btn{padding:10px 12px}.rules-strip{font-size:.83rem;padding:8px}.game-header{gap:8px}.brand{font-size:1.13rem}.bank-title .tiny{font-size:.72rem;text-align:right}.app{padding:8px 0 12px}.results-grid{gap:12px}}
+  @media(max-width:390px){.target-value{font-size:2rem}.target-card{padding:8px 4px}.fraction{grid-template-rows:38px 3px 38px}.frac-slot{height:38px;width:60px}.frac-line{width:66px}.sign-slot,.sign-tile{width:35px;height:35px}.target-label{font-size:.7rem}.sign-bank{font-size:.9rem}.sign-bank .tiny{font-size:.75rem}.game-header{margin-bottom:8px}.rules-strip{margin-bottom:8px}.bank-wrap{margin-top:8px}.brand{font-size:1rem}.seed-chip{font-size:.72rem;gap:5px}}
+  @media(max-width:500px) and (max-height:730px){.target-card{padding:5px 4px}.target-value{font-size:1.9rem;margin:0 0 4px;line-height:1.12}.fraction{grid-template-rows:36px 3px 36px;gap:4px}.frac-slot{height:36px;width:60px}.frac-line{width:66px}.rules-strip{padding:5px;line-height:1.2}.bank-wrap{padding:9px}.game-header{margin-bottom:6px}.bank-title{margin-bottom:5px}.number-tile{min-height:35px}.sign-bank{padding-top:6px;margin-top:7px}.game-actions{margin-top:7px}.game-actions .btn{padding:8px 12px}}
+  @media(min-width:801px) and (max-height:700px){.app{padding:12px 0}.target-card{padding:12px 8px}.target-value{font-size:2.7rem;margin-bottom:9px}.bank-wrap{padding:14px}.game-actions{margin-top:9px}}
+
+</style>
+</head>
+<body>
+<div class="app">
+  <section id="startScreen" class="screen active hero">
+    <div class="panel hero-card">
+      <h1>Fraction Archery<span class="hero-subtitle">Rational Numbers</span></h1>
+      <p class="subtitle">Build four fractions as close as possible to the positive and negative decimal targets. You have ten numbers and just two minus signs. Lowest score wins.</p>
+      <div class="start-actions menu-actions">
+        <button class="btn primary" id="startBtn">Start Game</button>
+        <button class="btn secondary" id="enterSeedBtn">Enter Seed</button>
+      </div>
+      <div class="help always-open">
+        <div class="help-title">How to Play</div>
+        <p>Use each number from 1 to 10 at most once to complete four fractions. You may make up to two fractions negative, even when there are three or four negative targets. Drag tiles or tap to place them. Your score is the total absolute error × 1000. A lower score is better.</p>
+      </div>
+    </div>
+  </section>
+  <section id="gameScreen" class="screen">
+    <div class="game-header"><div class="brand">Fraction Archery <span>Rational Numbers</span></div><div class="seed-chip"><span>Seed:</span> <strong id="gameSeed"></strong><button class="btn ghost seed-copy" id="copyGameSeed">Copy</button></div></div>
+    <div class="rules-strip">Use each number once. Build four fractions. Use up to two minus signs. Lowest score wins.</div>
+    <div class="targets" id="targets"></div>
+    <div class="bank-wrap panel">
+      <div class="bank-title">
+        <strong>Number Bank</strong>
+        <span class="tiny">Drag tiles or tap a box, then a number.</span>
+      </div>
+      <div class="bank" id="numberBank"></div>
+      <div class="sign-bank" id="signBank"><strong>Minus signs</strong><div class="sign-tiles" id="signTiles"></div><span id="signCount" class="tiny" aria-live="polite"></span><span class="tiny sign-hint">Drag a minus sign to a blank box, or select a sign then tap the box. Tap a placed sign to remove.</span></div>
+      <div class="game-actions">
+        <button class="btn ghost" id="clearBtn">Clear Fractions</button>
+        <button class="btn primary" id="submitBtn">Submit Round</button>
+      </div>
+      <div id="message" class="message" aria-live="polite"></div>
+    </div>
+  </section>
+  <section id="resultsScreen" class="screen">
+    <div class="game-header"><div class="brand">Round results</div><div class="seed-chip"><span>Seed:</span> <strong id="resultSeed"></strong><button class="btn ghost seed-copy" id="copyResultSeed">Copy</button></div></div>
+    <div class="results-grid">
+      <div class="score-card">
+        <div class="target-label">Your Total Score</div>
+        <div class="score-big" id="totalScore"></div>
+        <div class="tiny">Lower is better. Score = total absolute error × 1000.</div>
+        <div id="playerResults" style="margin-top:14px"></div>
+      </div>
+      <div class="best-card">
+        <div class="target-label">Best Possible Score</div>
+        <div class="score-big" id="bestTotal"></div>
+        <div class="tiny">Lowest possible score for this seed. Score = total absolute error × 1000.</div>
+        <div id="scoreGap" class="gap-summary" aria-live="polite"></div>
+        <div id="bestResults" style="margin-top:14px"></div>
+      </div>
+    </div>
+    <div class="result-actions">
+      <button class="btn teal" id="replayBtn">Replay This Seed</button>
+      <button class="btn new-game" id="newSeedBtn">Play New Seed</button>
+      <button class="btn menu-color" id="menuBtn">Main Menu</button>
+    </div>
+  </section>
+  <div id="seedModal" class="modal-backdrop" aria-hidden="true">
+    <div class="seed-modal" role="dialog" aria-modal="true" aria-labelledby="seedModalTitle">
+      <h2 id="seedModalTitle">Enter Seed</h2>
+      <p>Enter a seed to play the same decimal targets as someone else.</p>
+      <input id="seedInput" maxlength="40" autocomplete="off" placeholder="Enter seed">
+      <div class="modal-actions">
+        <button class="btn ghost" id="cancelSeedBtn">Cancel</button>
+        <button class="btn primary" id="startSeedBtn">Start Game</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const screens = {start:$('#startScreen'),game:$('#gameScreen'),results:$('#resultsScreen')};
+  let seed='', targets=[], slots=Array(8).fill(null), activeSlot=0;
+  let signLocations=[null,null], selectedSign=null, isEnteredSeedChallenge=false;
+  let keyboardBuffer='', keyboardTimer=null;
+  const UNIT=12600; // exact common denominator for all fractions and hundredths
+  const minus='−';
+  function show(name){clearKeyboard();Object.values(screens).forEach(s=>s.classList.remove('active'));screens[name].classList.add('active');window.scrollTo(0,0)}
+  function hashSeed(str){let h=2166136261>>>0;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+  function mulberry32(a){return function(){let t=a+=0x6D2B79F5;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296}}
+  function randomSeed(){const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';if(window.crypto&&crypto.getRandomValues){const a=new Uint32Array(8);crypto.getRandomValues(a);for(const n of a)s+=chars[n%chars.length]}else for(let i=0;i<8;i++)s+=chars[Math.floor(Math.random()*chars.length)];return s}
+  function generateTargets(s){const rng=mulberry32(hashSeed(s));const count=1+Math.floor(rng()*4);const vals=[];for(let i=0;i<4;i++){let v;do{v=(i<count?-1:1)*(1+Math.floor(rng()*90))}while(vals.includes(v));vals.push(v)}for(let i=3;i>0;i--){const j=Math.floor(rng()*(i+1));[vals[i],vals[j]]=[vals[j],vals[i]]}return vals}
+  function fmtTarget(v){return (v/100).toFixed(2).replace('-',minus)}
+  function fmtNum(v){return Number(v.toFixed(6)).toString().replace('-',minus)}
+  function setMessage(msg,error=false){const m=$('#message');m.textContent=msg;m.className='message'+(error?' error':'')}
+  function signAt(i){return signLocations.indexOf(i)}
+  function payload(e){try{return JSON.parse(e.dataTransfer.getData('text/plain'))}catch{return null}}
+  function dragData(e,obj){e.dataTransfer.setData('text/plain',JSON.stringify(obj));e.dataTransfer.effectAllowed='move'}
+  function dropZone(el,kind,fn){el.addEventListener('dragover',e=>{e.preventDefault();el.classList.add('drop-hover');e.dataTransfer.dropEffect='move'});el.addEventListener('dragleave',()=>el.classList.remove('drop-hover'));el.addEventListener('drop',e=>{e.preventDefault();el.classList.remove('drop-hover');const p=payload(e);if(p&&p.kind===kind)fn(p)})}
+  function renderTargets(){const wrap=$('#targets');wrap.innerHTML='';targets.forEach((t,i)=>{const card=document.createElement('div');card.className='target-card';card.innerHTML=`<div class="target-label">Target ${i+1}</div><div class="target-value">${fmtTarget(t)}</div><div class="fraction-wrap"><button type="button" class="sign-slot" data-target="${i}" aria-label="Minus sign slot for target ${i+1}" aria-pressed="false"></button><div class="fraction"><button type="button" class="frac-slot" data-slot="${i*2}" aria-label="Target ${i+1} numerator"></button><div class="frac-line"></div><button type="button" class="frac-slot" data-slot="${i*2+1}" aria-label="Target ${i+1} denominator"></button></div></div>`;wrap.appendChild(card)});
+    document.querySelectorAll('.frac-slot').forEach(el=>{const i=+el.dataset.slot;el.addEventListener('click',()=>{clearKeyboard();activeSlot=i;selectedSign=null;refresh()});el.addEventListener('dragstart',e=>{if(slots[i]==null){e.preventDefault();return}dragData(e,{kind:'number',n:slots[i],from:i})});dropZone(el,'number',p=>placeNumber(i,p.n,p.from));el.addEventListener('dblclick',()=>{slots[i]=null;activeSlot=i;refresh()})});
+    document.querySelectorAll('.sign-slot').forEach(el=>{const i=+el.dataset.target;el.addEventListener('click',()=>toggleSign(i));el.addEventListener('dragstart',e=>{const id=signAt(i);if(id<0){e.preventDefault();return}dragData(e,{kind:'sign',id})});dropZone(el,'sign',p=>placeSign(p.id,i))});refresh()}
+  function renderBank(){const bank=$('#numberBank');bank.innerHTML='';for(let n=1;n<=10;n++){const b=document.createElement('button');b.type='button';b.className='number-tile';b.textContent=n;b.draggable=true;b.dataset.number=n;b.addEventListener('click',()=>{clearKeyboard();placeNumber(activeSlot,n)});b.addEventListener('dragstart',e=>{if(slots.includes(n)){e.preventDefault();return}dragData(e,{kind:'number',n})});bank.appendChild(b)}
+    const signs=$('#signTiles');signs.innerHTML='';for(let id=0;id<2;id++){const b=document.createElement('button');b.type='button';b.className='sign-tile';b.textContent=minus;b.dataset.sign=id;b.draggable=true;b.setAttribute('aria-label',`Minus sign ${id+1}`);b.addEventListener('click',()=>{selectedSign=selectedSign===id?null:id;setMessage('');refresh()});b.addEventListener('dragstart',e=>{if(signLocations[id]!==null){e.preventDefault();return}dragData(e,{kind:'sign',id})});signs.appendChild(b)}refresh()}
+  function placeNumber(i,n,from){if(!Number.isInteger(i)||i<0||i>=8||!Number.isInteger(n)||n<1||n>10)return;const existing=slots.indexOf(n);if(existing!==-1&&existing!==i){if(from!==existing)return;slots[existing]=slots[i]}slots[i]=n;selectedSign=null;activeSlot=(i+1)%8;setMessage('');refresh()}
+  function placeSign(id,i){if(!Number.isInteger(id)||id<0||id>1||!Number.isInteger(i)||i<0||i>3)return;const old=signLocations[id],other=signAt(i);if(other!==-1&&other!==id)signLocations[other]=old;signLocations[id]=i;selectedSign=null;setMessage('');refresh()}
+  function toggleSign(i){clearKeyboard();if(selectedSign!==null){placeSign(selectedSign,i);return}const existing=signAt(i);if(existing>=0){signLocations[existing]=null;setMessage('');refresh();return}setMessage('Select a minus sign from the bank first, or drag one into this box.');}
+  function refresh(){document.querySelectorAll('.frac-slot').forEach(el=>{const i=+el.dataset.slot;el.textContent=slots[i]??'';el.draggable=slots[i]!==null;el.classList.toggle('active',i===activeSlot);el.classList.remove('invalid');el.setAttribute('aria-label',`Target ${Math.floor(i/2)+1} ${i%2?'denominator':'numerator'}: ${slots[i]??'empty'}`)});document.querySelectorAll('.number-tile').forEach(el=>{const used=slots.includes(+el.dataset.number);el.classList.toggle('used',used);el.disabled=used;el.draggable=!used});document.querySelectorAll('.sign-slot').forEach(el=>{const used=signAt(+el.dataset.target)>=0;el.classList.toggle('filled',used);el.draggable=used;el.replaceChildren();if(used){const mark=document.createElement('span');mark.className='sign-mark';mark.setAttribute('aria-hidden','true');el.appendChild(mark);}el.setAttribute('aria-pressed',String(used));el.setAttribute('aria-label',used?`Target ${+el.dataset.target+1} has a minus sign. Click to remove it or drag it to another fraction.`:`Empty minus sign slot for target ${+el.dataset.target+1}`);el.title=used?'Remove minus sign or drag it to another fraction':'Drag a minus sign here, or select one in the bank first'});document.querySelectorAll('.sign-tile').forEach(el=>{const id=+el.dataset.sign,used=signLocations[id]!==null;el.disabled=used;el.draggable=!used;el.classList.toggle('selected',selectedSign===id);el.setAttribute('aria-pressed',String(selectedSign===id))});$('#signCount').textContent=`${signLocations.filter(x=>x===null).length} of 2 remaining`}
+  function clearFractions(){clearKeyboard();slots=Array(8).fill(null);activeSlot=0;signLocations=[null,null];selectedSign=null;setMessage('');refresh()}
+  function validate(){let ok=true;document.querySelectorAll('.frac-slot').forEach((el,i)=>{const bad=slots[i]===null;el.classList.toggle('invalid',bad);if(bad)ok=false});if(!ok){setMessage('Complete all four fractions before submitting.',true);return false}if(slots.some(n=>!Number.isInteger(n)||n<1||n>10)||new Set(slots).size!==8){setMessage('Use each number only once.',true);return false}return true}
+  function exactError(t,n,d,neg){return Math.abs((neg?-1:1)*n*(UNIT/d)-t*(UNIT/100))}
+  function scoreSolution(fracs,ts=targets){const details=fracs.map(([num,den,neg],i)=>{const value=(neg?-1:1)*num/den,units=exactError(ts[i],num,den,neg);return {num,den,neg,value,units,points:units*1000/UNIT}});const units=details.reduce((sum,d)=>sum+d.units,0);return {details,units,total:units*1000/UNIT}}
+  // Exact dynamic programming: state = used number mask and remaining signs.
+  // All ordered distinct numerator/denominator pairs and both signs are considered.
+  function bestPossible(ts=targets){const pairs=[];for(let n=1;n<=10;n++)for(let d=1;d<=10;d++)if(n!==d)pairs.push({n,d,mask:(1<<(n-1))|(1<<(d-1))});const costs=ts.map(t=>pairs.map(p=>[exactError(t,p.n,p.d,false),exactError(t,p.n,p.d,true)]));const memo=new Map(),choices=new Map();function solve(i,mask,left){if(i===4)return 0;const key=(i*1024+mask)*3+left;if(memo.has(key))return memo.get(key);let best=Infinity,choice=null;for(let k=0;k<pairs.length;k++){const p=pairs[k];if(mask&p.mask)continue;for(let neg=0;neg<=Math.min(1,left);neg++){const c=costs[i][k][neg];if(c>=best)continue;const total=c+solve(i+1,mask|p.mask,left-neg);if(total<best){best=total;choice=[k,neg]}}}memo.set(key,best);choices.set(key,choice);return best}solve(0,0,2);let mask=0,left=2;const result=[];for(let i=0;i<4;i++){const [k,neg]=choices.get((i*1024+mask)*3+left),p=pairs[k];result.push([p.n,p.d,!!neg]);mask|=p.mask;left-=neg}return scoreSolution(result,ts)}
+  function resultRows(details){return details.map((d,i)=>`<div class="result-row"><span>Target ${i+1}: <strong>${fmtTarget(targets[i])}</strong></span><span class="frac">${d.neg?minus:''}${d.num}/${d.den} = ${fmtNum(d.value)}</span><span class="diff">+${d.points.toFixed(2)}</span></div>`).join('')}
+  function submit(){commitKeyboardNumber();if(!validate())return;const player=scoreSolution(targets.map((_,i)=>[slots[i*2],slots[i*2+1],signAt(i)>=0]));const best=bestPossible();$('#totalScore').textContent=player.total.toFixed(2);$('#playerResults').innerHTML=resultRows(player.details);$('#bestTotal').textContent=best.total.toFixed(2);const gap=(player.units-best.units)*1000/UNIT;$('#scoreGap').innerHTML=`Points above best: <strong>+${gap.toFixed(2)}</strong>`;$('#bestResults').innerHTML=isEnteredSeedChallenge?'<div class="hidden-solution"><strong>🔒 Optimal fractions hidden</strong>This is a seeded challenge. You can compare scores or replay the seed without seeing the solution.</div>':resultRows(best.details);show('results')}
+  function startGame(useSeed,entered=false){seed=(useSeed||randomSeed()).toUpperCase();isEnteredSeedChallenge=entered;targets=generateTargets(seed);slots=Array(8).fill(null);signLocations=[null,null];selectedSign=null;activeSlot=0;$('#gameSeed').textContent=seed;$('#resultSeed').textContent=seed;$('#bestResults').replaceChildren();renderTargets();renderBank();setMessage('');show('game')}
+  async function copySeed(button){try{await navigator.clipboard.writeText(seed)}catch{const ta=document.createElement('textarea');ta.value=seed;document.body.appendChild(ta);ta.select();const ok=document.execCommand('copy');ta.remove();if(!ok)return}button.textContent='Copied!';setTimeout(()=>button.textContent='Copy',1200)}
+  $('#copyGameSeed').onclick=()=>copySeed($('#copyGameSeed'));$('#copyResultSeed').onclick=()=>copySeed($('#copyResultSeed'));
+  $('#numberBank').addEventListener('dragover',e=>e.preventDefault());$('#numberBank').addEventListener('drop',e=>{e.preventDefault();const p=payload(e);if(p?.kind==='number'&&Number.isInteger(p.from)&&slots[p.from]===p.n){slots[p.from]=null;activeSlot=p.from;refresh()}});
+  $('#signBank').addEventListener('dragover',e=>e.preventDefault());$('#signBank').addEventListener('drop',e=>{e.preventDefault();const p=payload(e);if(p?.kind==='sign'&&[0,1].includes(p.id)){signLocations[p.id]=null;selectedSign=null;setMessage('');refresh()}});
+  $('#startBtn').onclick=()=>startGame(randomSeed());$('#clearBtn').onclick=clearFractions;$('#submitBtn').onclick=submit;$('#replayBtn').onclick=()=>startGame(seed,isEnteredSeedChallenge);$('#newSeedBtn').onclick=()=>startGame(randomSeed());$('#menuBtn').onclick=()=>show('start');
+  function openSeedModal(){const modal=$('#seedModal');$('#seedInput').value='';modal.classList.add('open');modal.setAttribute('aria-hidden','false');$('#seedInput').focus()}
+  function closeSeedModal(){$('#seedModal').classList.remove('open');$('#seedModal').setAttribute('aria-hidden','true');$('#enterSeedBtn').focus()}
+  function startEnteredSeed(){const entered=$('#seedInput').value.trim();if(!entered)return;closeSeedModal();startGame(entered,true)}
+  $('#enterSeedBtn').onclick=openSeedModal;$('#cancelSeedBtn').onclick=closeSeedModal;$('#startSeedBtn').onclick=startEnteredSeed;$('#seedInput').onkeydown=e=>{if(e.key==='Enter')startEnteredSeed();else if(e.key==='Escape')closeSeedModal()};$('#seedModal').onclick=e=>{if(e.target.id==='seedModal')closeSeedModal()};
+  function clearKeyboard(){keyboardBuffer='';clearTimeout(keyboardTimer);keyboardTimer=null}
+  function commitKeyboardNumber(){if(!keyboardBuffer)return;const n=Number(keyboardBuffer);clearKeyboard();if(!slots.includes(n))placeNumber(activeSlot,n)}
+  document.addEventListener('keydown',e=>{if(!screens.game.classList.contains('active')||e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='Backspace'||e.key==='Delete'){e.preventDefault();clearKeyboard();slots[activeSlot]=null;setMessage('');refresh();return}if(e.key==='Escape'){clearKeyboard();selectedSign=null;refresh();return}if(e.key==='-'||e.key===minus){e.preventDefault();commitKeyboardNumber();toggleSign(Math.floor(activeSlot/2));return}if(/^[0-9]$/.test(e.key)){e.preventDefault();if(e.key==='0'){if(keyboardBuffer==='1'){keyboardBuffer='10';commitKeyboardNumber()}return}if(keyboardBuffer)commitKeyboardNumber();keyboardBuffer=e.key;if(e.key!=='1')commitKeyboardNumber();else keyboardTimer=setTimeout(commitKeyboardNumber,350)}});
+})();
+</script>
+</body>
+</html>
