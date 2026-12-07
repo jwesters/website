@@ -12,7 +12,7 @@
     rows.replaceChildren();
     for(let i=0;i<5;i++){
       const tr=document.createElement('tr'), entry=board[i];
-      for(const value of [i+1,entry?.name||'—',entry?fmt(entry.score):'—',entry?fmt(entry.ballsDropped):'—',entry?dateFmt.format(entry.achievedAt):'—']){const td=document.createElement('td');td.textContent=String(value);tr.append(td);}
+      for(const value of [i+1,entry?(window.poolNameError(entry.name)?'Hidden nickname':entry.name):'—',entry?fmt(entry.score):'—',entry?fmt(entry.ballsDropped):'—',entry?dateFmt.format(entry.achievedAt):'—']){const td=document.createElement('td');td.textContent=String(value);tr.append(td);}
       if(entry&&i===0)tr.classList.add('first'); rows.append(tr);
     }
     info.textContent=!enabled?'Online leaderboard has not been configured. You can still play offline.':boardError?boardError:!boardKnown?'Loading global scores…':board.length?'All-time top five · Mountain time':'No scores yet. Be the first!';
@@ -60,7 +60,7 @@
   }
   function open(newMode='board'){
     mode=newMode; heading.textContent=newMode==='submit'?'New Global High Score!':'Global Leaderboard'; form.hidden=newMode!=='submit'; $('poolBoardTableWrap').hidden=newMode==='submit'; info.hidden=newMode==='submit'; retry.hidden=newMode==='submit'||!enabled||(!boardError&&boardKnown); confetti.hidden=true;
-    if(newMode==='submit'&&result){stats.textContent=`Score: ${fmt(result.data.score)}  ·  Balls dropped: ${fmt(result.data.ballsDropped)}`;nickname.value=safeGet('poolStackNickname');feedback.textContent='';submit.disabled=false;}
+    if(newMode==='submit'&&result){stats.textContent=`Score: ${fmt(result.data.score)}  ·  Balls dropped: ${fmt(result.data.ballsDropped)}`;nickname.value=safeGet('poolStackNickname');if(window.poolNameError(nickname.value))nickname.value='';feedback.textContent='';submit.disabled=false;}
     if(!dialog.open){dialogOpenedAt=performance.now();dialog.showModal();}
     if(newMode==='board'){renderBoard();watch();if(!boardKnown||boardError)refresh();}
     else {stopWatching();nickname.focus();}
@@ -72,7 +72,9 @@
   for(const id of ['poolLeaderboardBtn','poolStartBoard','poolEndBoard'])$(id).addEventListener('click',()=>open());
   retry.addEventListener('click',()=>{refresh();watch();});
   $('poolRandomName').addEventListener('click',()=>{const a=['Lucky','Cosmic','Happy','Swift','Frosty','Sunny','Quiet','Clever','Mighty','Tiny'],b=['Penguin','Otter','Panda','Fox','Comet','Falcon','Tiger','Koala','Gecko','Lynx'];nickname.value=a[Math.floor(Math.random()*a.length)]+b[Math.floor(Math.random()*b.length)]+Math.floor(10+Math.random()*90);feedback.textContent='';nickname.focus();});
-  nickname.addEventListener('input',()=>{feedback.textContent='';});
+  nickname.addEventListener('beforeinput',e=>{if(typeof e.data==='string'&&/[^A-Za-z0-9_]/.test(e.data)){e.preventDefault();feedback.textContent='Only English letters, numbers and underscores are allowed. No emojis or symbols.';}});
+  nickname.addEventListener('paste',e=>{const value=e.clipboardData?.getData('text');if(typeof value==='string'&&/[^A-Za-z0-9_]/.test(value)){e.preventDefault();feedback.textContent='Only English letters, numbers and underscores are allowed. No emojis or symbols.';}});
+  nickname.addEventListener('input',()=>{const value=nickname.value;if(/[^A-Za-z0-9_]/.test(value)){nickname.value=value.replace(/[^A-Za-z0-9_]/g,'');feedback.textContent='Emojis and symbols are not allowed.';return;}feedback.textContent=value.length>=3?window.poolNameError(value):'';});
   function begin(){
     generation++;result=null;gameStatus.textContent='';claim.hidden=true;
     active=enabled?{token:generation,startedAt:performance.now()}:null;
@@ -103,7 +105,7 @@
   claim.addEventListener('click',()=>{if(result?.qualified)open('submit');else checkResult(true);});
   form.addEventListener('submit',async e=>{
     e.preventDefault();if(busy||!result?.qualified||result.submitted)return;
-    const r=result,name=nickname.value.trim(),error=window.poolNameError(name)||window.poolValidateRun(r.data,performance.now()-r.startedAt);
+    const r=result,name=nickname.value,error=window.poolNameError(name)||window.poolValidateRun(r.data,performance.now()-r.startedAt);
     if(error){feedback.textContent=error;return;}
     busy=true;submit.disabled=true;$('poolCloseBoard').disabled=true;feedback.textContent='Submitting…';
     try{
