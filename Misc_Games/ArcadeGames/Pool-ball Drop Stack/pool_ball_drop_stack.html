@@ -184,6 +184,32 @@
       .game-shell{padding:8px}
       .card{padding:18px 14px}
     }
+    [hidden]{display:none!important}
+    #poolLeaderboardDialog{width:min(590px,calc(100% - 24px));max-height:calc(100dvh - 24px);border:1px solid #c7dcf3;border-radius:20px;padding:clamp(12px,3vw,24px);color:var(--ink);background:#fff;box-shadow:0 20px 80px #16324a44;overflow:auto}
+    #poolLeaderboardDialog::backdrop{background:#16324a80;backdrop-filter:blur(3px)}
+    .pool-board-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+    .pool-board-title h2{font-size:clamp(1.15rem,4.5vw,1.65rem);margin:0}
+    #poolCloseBoard{padding:7px 12px;box-shadow:none;font-size:1.1rem}
+    #poolLeaderboardInfo,#poolGameOnlineStatus{color:var(--muted);font-size:.88rem;min-height:1em}
+    #poolGameOnlineStatus:empty{display:none}
+    .pool-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:clamp(.68rem,2.5vw,.94rem)}
+    .pool-table th,.pool-table td{padding:10px 4px;border-bottom:1px solid #dce8f4;text-align:right;vertical-align:middle;overflow-wrap:anywhere}
+    .pool-table th{color:var(--muted);font-size:.78em;font-weight:700}
+    .pool-table th:nth-child(1){width:9%}.pool-table th:nth-child(2){width:30%}.pool-table th:nth-child(3){width:18%}.pool-table th:nth-child(4){width:18%}.pool-table th:nth-child(5){width:25%}
+    .pool-table td:nth-child(2),.pool-table th:nth-child(2){text-align:left}
+    .pool-table td:nth-child(1),.pool-table th:nth-child(1){text-align:center}
+    .pool-table tr.first{background:#fff6dc;font-weight:700}
+    .pool-table tr:last-child td{border:0}
+    #poolScoreForm{display:grid;gap:12px;text-align:left}
+    #poolScoreForm input{width:100%;border:1px solid #b6d0e9;border-radius:10px;padding:10px;font:inherit;color:var(--ink);background:white;min-width:0}
+    #poolScoreForm label{font-weight:700}
+    #poolNameFeedback{color:var(--danger);font-size:.9rem;min-height:1em;margin:0}
+    #poolSubmissionStats{background:#eaf4ff;border-radius:12px;padding:12px;text-align:center;font-weight:bold}
+    #poolRandomName{font-size:.82rem;align-self:start;padding:8px 10px;box-shadow:none}
+    #poolScoreForm .small-note{margin:0}
+    #poolConfetti{font-size:1.3rem;text-align:center;animation:pool-celebrate .55s ease-out both;margin:5px 0}
+    @keyframes pool-celebrate{from{transform:scale(.5);opacity:0}to{transform:scale(1);opacity:1}}
+    @media(prefers-reduced-motion:reduce){#poolConfetti{animation:none}}
   </style>
 </head>
 <body>
@@ -194,6 +220,7 @@
         
       </div>
       <div class="controls">
+        <button id="poolLeaderboardBtn" class="secondary">Leaderboard</button>
         <button id="restartTopBtn" class="secondary">Restart</button>
       </div>
     </div>
@@ -215,6 +242,7 @@
             <p>Click to drop the next ball. Matching balls merge into the next number. Two 15 balls evaporate. Keep the settled stack below the top line.</p>
             <div class="actions">
               <button id="startBtn">Start Game</button>
+              <button id="poolStartBoard" class="secondary">Leaderboard</button>
             </div>
           </div>
         </div>
@@ -224,8 +252,11 @@
             <h2>Game Over</h2>
             <p>The settled stack reached above the top line.</p>
             <div class="small-note" id="finalBallCount"></div>
+            <p id="poolGameOnlineStatus" class="small-note" aria-live="polite"></p>
             <div class="actions">
               <button id="restartBtn">Play Again</button>
+              <button id="poolClaimScore" hidden>Submit high score</button>
+              <button id="poolEndBoard" class="secondary">Leaderboard</button>
             </div>
           </div>
         </div>
@@ -233,6 +264,23 @@
     </div>
   </div>
 
+<dialog id="poolLeaderboardDialog" aria-labelledby="poolLeaderboardHeading">
+  <div class="pool-board-title"><h2 id="poolLeaderboardHeading">Global Leaderboard</h2><button id="poolCloseBoard" class="secondary" type="button" aria-label="Close leaderboard">×</button></div>
+  <div id="poolConfetti" hidden aria-hidden="true">✨ 🏆 ✨</div>
+  <p id="poolLeaderboardInfo" role="status"></p>
+  <div id="poolBoardTableWrap"><table class="pool-table"><thead><tr><th scope="col">#</th><th scope="col">Player</th><th scope="col">Score</th><th scope="col">Balls dropped</th><th scope="col">Date</th></tr></thead><tbody id="poolLeaderboardRows"></tbody></table></div>
+  <button id="poolRetryBoard" class="secondary" type="button" hidden>Refresh</button>
+  <form id="poolScoreForm" hidden>
+    <div id="poolSubmissionStats"></div>
+    <label for="poolNickname">Nickname</label><input id="poolNickname" required minlength="3" maxlength="16" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Your nickname">
+    <button id="poolRandomName" type="button" class="secondary">Generate a nickname</button>
+    <p class="small-note">3–16 letters, numbers or underscores. Use a school-appropriate nickname, not your real name or personal information. It will be visible to everyone.</p>
+    <p id="poolNameFeedback" aria-live="polite"></p><button id="poolSubmitScore" type="submit">Submit Score</button>
+  </form>
+</dialog>
+<script src="assets/firebase-config.js"></script>
+<script src="assets/name-filter.js"></script>
+<script src="assets/leaderboard.js"></script>
 <script>
 (() => {
   const canvas = document.getElementById('gameCanvas');
@@ -302,6 +350,8 @@
     canDrop: false,
     previewX: (world.left + world.right) / 2,
     ballCount: 0,
+    dropCounts: Array(10).fill(0),
+    mergeCounts: Array(15).fill(0),
     currentValue: 1,
     nextValue: 1,
     fx: [],
@@ -390,14 +440,15 @@
   }
 
   function loadHighScore(){
-    const raw = localStorage.getItem('ballDropStackHighScoreV15');
+    let raw = null;
+    try { raw = localStorage.getItem('ballDropStackHighScoreV15'); } catch {}
     const parsed = Number(raw);
     state.highScore = Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
     updateScoreDisplays();
   }
 
   function saveHighScore(){
-    localStorage.setItem('ballDropStackHighScoreV15', String(state.highScore));
+    try { localStorage.setItem('ballDropStackHighScoreV15', String(state.highScore)); } catch {}
   }
 
   function updateScoreDisplays(){
@@ -415,6 +466,7 @@
     else if (value === 14) points = 200;
     else if (value === 15) points = 250;
 
+    state.mergeCounts[value - 1] += 1;
     state.score += points;
     if (state.score > state.highScore){
       state.highScore = state.score;
@@ -452,11 +504,14 @@
   }
 
   function resetToMenu(){
+    window.poolLeaderboard?.reset();
     state.started = false;
     state.over = false;
     state.balls = [];
     state.canDrop = false;
     state.ballCount = 0;
+    state.dropCounts.fill(0);
+    state.mergeCounts.fill(0);
     state.fx = [];
     state.score = 0;
     state.currentValue = chooseNextValue();
@@ -473,11 +528,14 @@
   }
 
   function startGame(){
+    window.poolLeaderboard?.begin();
     state.started = true;
     state.over = false;
     state.balls = [];
     state.canDrop = true;
     state.ballCount = 0;
+    state.dropCounts.fill(0);
+    state.mergeCounts.fill(0);
     state.fx = [];
     state.score = 0;
     state.currentValue = chooseNextValue();
@@ -504,6 +562,7 @@
     state.balls.push(ball);
     state.nextDropAllowedAt = now + 500;
     state.ballCount += 1;
+    state.dropCounts[value - 1] += 1;
     state.currentValue = state.nextValue;
     state.nextValue = chooseNextValue();
     statusText.textContent = `Ball ${value} falling...`;
@@ -592,7 +651,10 @@
     state.nextDropAllowedAt = Infinity;
     state.lineBreachStart = 0;
     statusText.textContent = 'Game over';
-    finalBallCount.textContent = `Balls dropped: ${state.ballCount}`;
+    finalBallCount.textContent = `Score: ${state.score.toLocaleString()} · Balls dropped: ${state.ballCount}`;
+    const remaining = Array(15).fill(0);
+    for(const b of state.balls) if(!b.remove) remaining[b.value-1]++;
+    window.poolLeaderboard?.finish({score:state.score,ballsDropped:state.ballCount,drops:[...state.dropCounts],merges:[...state.mergeCounts],remaining});
     gameOverOverlay.classList.remove('hidden');
   }
 
@@ -1071,7 +1133,7 @@
   }
 
   function frame(){
-    update();
+    if(!window.poolLeaderboard?.isOpen()) update();
     drawScene();
     requestAnimationFrame(frame);
   }
@@ -1110,6 +1172,12 @@
   restartBtn.addEventListener('click', startGame);
   restartTopBtn.addEventListener('click', resetToMenu);
 
+  document.addEventListener('pool-board-close',event=>{
+    if(state.started&&!state.over){
+      if(state.lineBreachStart) state.lineBreachStart += event.detail;
+      if(state.nextDropAllowedAt>0) state.nextDropAllowedAt += event.detail;
+    }
+  });
   loadHighScore();
   resetToMenu();
   frame();
