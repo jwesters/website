@@ -22,7 +22,7 @@
   function boardFailure(e){return e?.code==='failed-precondition'?'Leaderboard index is not ready. Ask the game administrator to finish Firebase setup.':boardKnown?'Connection lost — showing last received scores.':'Online leaderboard unavailable. Try again later.';}
   function errorText(err){
     const code=err?.code||'';
-    if(code.endsWith('permission-denied'))return 'Score rejected by the database. Try a different nickname or contact the game administrator.';
+    if(code.endsWith('permission-denied'))return 'Score rejected by the database. Wait a few seconds and retry, try a different nickname, or contact the game administrator.';
     if(code.endsWith('unauthenticated'))return 'Online authentication failed. Try again later.';
     return 'Could not connect to the online leaderboard. Please try again.';
   }
@@ -75,32 +75,33 @@
   nickname.addEventListener('beforeinput',e=>{if(typeof e.data==='string'&&/[^A-Za-z0-9_]/.test(e.data)){e.preventDefault();feedback.textContent='Only English letters, numbers and underscores are allowed. No emojis or symbols.';}});
   nickname.addEventListener('paste',e=>{const value=e.clipboardData?.getData('text');if(typeof value==='string'&&/[^A-Za-z0-9_]/.test(value)){e.preventDefault();feedback.textContent='Only English letters, numbers and underscores are allowed. No emojis or symbols.';}});
   nickname.addEventListener('input',()=>{const value=nickname.value;if(/[^A-Za-z0-9_]/.test(value)){nickname.value=value.replace(/[^A-Za-z0-9_]/g,'');feedback.textContent='Emojis and symbols are not allowed.';return;}feedback.textContent=value.length>=3?window.poolNameError(value):'';});
+  // One stable, random ID per completed run, reused for every retry.
+  function newRunId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');}
+  function qualifies(score){return score>0&&(board.length<5||score>board[4].score);}
   function begin(){
     generation++;result=null;gameStatus.textContent='';claim.hidden=true;
-    active=enabled?{token:generation,startedAt:performance.now()}:null;
+    active=enabled?{token:generation,startedAt:performance.now(),runId:newRunId()}:null;
   }
   function reset(){generation++;active=null;result=null;gameStatus.textContent='';claim.hidden=true;}
   async function checkResult(auto){
     const r=result;if(!r||r.submitted||r.checking)return;
     r.checking=true;claim.disabled=true;gameStatus.textContent='Checking global leaderboard…';
     try{
-      const c=await timeout(client()),user=await timeout(ensureAuth(c));
-      const ownRef=c.firestore.doc(c.collection,user.uid);
-      const [personal,online]=await Promise.all([timeout(c.firestore.getDocFromServer(ownRef)),refresh()]);
+      const c=await timeout(client());await timeout(ensureAuth(c));
+      const online=await refresh();
       if(result!==r||r.token!==generation)return;
       if(!online)throw new Error('Board unavailable');
-      const best=personal.data()?.score||0;
-      const qualifies=r.data.score>best&&(board.length<5||r.data.score>board[4].score);
-      if(!qualifies){r.qualified=false;gameStatus.textContent=r.data.score<=best?'Your online personal best is still higher or equal.':'This score did not reach the global top five.';claim.hidden=true;return;}
+      if(!qualifies(r.data.score)){r.qualified=false;gameStatus.textContent='This score did not reach the global top five.';claim.hidden=true;return;}
       r.qualified=true;gameStatus.textContent='You qualify for the global top five!';claim.textContent='Submit high score';claim.hidden=false;if(auto)open('submit');
     }catch(e){if(result===r){r.qualified=false;gameStatus.textContent='Leaderboard unavailable. Your local score is saved; you can retry here.';claim.textContent='Retry online score';claim.hidden=false;}console.warn('Pool leaderboard:',e);}
     finally{r.checking=false;if(result===r)claim.disabled=false;}
   }
   function finish(data){
-    if(!enabled||!active||data.score<=0){gameStatus.textContent='';return;}
+    if(!enabled||!active)return;
+    if(data.score<=0){active=null;gameStatus.textContent='';return;}
     const error=window.poolValidateRun(data,performance.now()-active.startedAt);
     if(error){gameStatus.textContent='This run could not be verified for online submission. Your local score is saved.';console.warn('Pool leaderboard:',error);return;}
-    result={...active,data,submitted:false,qualified:false};checkResult(true);
+    result={...active,data,submitted:false,qualified:false};active=null;checkResult(true);
   }
   claim.addEventListener('click',()=>{if(result?.qualified)open('submit');else checkResult(true);});
   form.addEventListener('submit',async e=>{
@@ -110,24 +111,29 @@
     busy=true;submit.disabled=true;$('poolCloseBoard').disabled=true;feedback.textContent='Submitting…';
     try{
       const c=await timeout(client()),user=await timeout(ensureAuth(c));
-      const ownRef=c.firestore.doc(c.collection,user.uid);
-      // Re-check the current cutoff before writing; transaction protects this player's best from concurrent tabs.
+      const entryId=user.uid+'_'+r.runId;
+      const entryRef=c.firestore.doc(c.collection,entryId);
+      const guardRef=c.firestore.doc(c.db,'poolStackSubmissionLimits',user.uid);
+      // Recheck cutoff, then atomically create an immutable run and update its private cooldown.
       if(!await refresh())throw new Error('Board unavailable');
-      if(board.length>=5&&r.data.score<=board[4].score){r.submitted=true;claim.hidden=true;gameStatus.textContent='Another player has reached a higher or equal score.';open('board');return;}
+      if(result!==r)return;
       const accepted=await c.firestore.runTransaction(c.db,async tx=>{
-        const previous=await tx.get(ownRef);
-        if(previous.exists()&&previous.data().score>=r.data.score)return false;
-        tx.set(ownRef,{name,score:r.data.score,ballsDropped:r.data.ballsDropped,achievedAt:c.firestore.serverTimestamp()});
+        const previous=await tx.get(entryRef);
+        if(previous.exists())return true; // An earlier retry may already have committed.
+        if(!qualifies(r.data.score))return false;
+        await tx.get(guardRef); // Concurrent submissions retry if the cooldown document changes.
+        tx.set(entryRef,{name,score:r.data.score,ballsDropped:r.data.ballsDropped,achievedAt:c.firestore.serverTimestamp()});
+        tx.set(guardRef,{entryId,submittedAt:c.firestore.serverTimestamp()});
         return true;
       });
       if(result!==r)return;
       r.submitted=true;claim.hidden=true;
       if(accepted){
-        safeSet('poolStackNickname',name);gameStatus.textContent='Online personal best saved!';open('board');
-        const fresh=await refresh();const rank=fresh?board.findIndex(x=>x.entryId===user.uid)+1:0;
+        safeSet('poolStackNickname',name);gameStatus.textContent='Online score saved!';open('board');
+        const fresh=await refresh();const rank=fresh?board.findIndex(x=>x.entryId===entryId)+1:0;
         if(result===r&&rank){gameStatus.textContent=`Global rank #${rank} — score submitted!`;if(dialog.open&&mode==='board'){confetti.hidden=false;heading.textContent=`Global Rank #${rank}!`;}}
         else if(result===r&&fresh)gameStatus.textContent='Score saved, but the global top five has changed.';
-      }else{gameStatus.textContent='Your online personal best is still higher or equal.';open('board');}
+      }else{gameStatus.textContent='The global top five has changed. This score no longer qualifies.';open('board');}
     }catch(e){feedback.textContent=errorText(e);console.warn('Pool leaderboard:',e);}
     finally{busy=false;submit.disabled=false;$('poolCloseBoard').disabled=false;}
   });
