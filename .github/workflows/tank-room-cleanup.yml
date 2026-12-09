@@ -1,0 +1,206 @@
+name: Tank Battle room cleanup
+
+on:
+  schedule:
+    # Offset from the top of the hour; schedules can be delayed by GitHub.
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Preview only (do not delete rooms)
+        type: boolean
+        default: true
+
+permissions: {}
+concurrency:
+  group: tank-battle-room-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Install authentication library
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tank-cleanup-venv"
+          "$RUNNER_TEMP/tank-cleanup-venv/bin/python" -m pip install --quiet --disable-pip-version-check 'google-auth[requests]==2.40.3'
+      - name: Scan and conditionally remove abandoned rooms
+        env:
+          TANK_FIREBASE_SERVICE_ACCOUNT: ${{ secrets.TANK_FIREBASE_SERVICE_ACCOUNT }}
+          CLEANUP_ENABLED: ${{ vars.TANK_CLEANUP_ENABLED }}
+          MANUAL_PREVIEW: ${{ github.event_name == 'workflow_dispatch' && inputs.preview != false && 'true' || 'false' }}
+        run: |
+          "$RUNNER_TEMP/tank-cleanup-venv/bin/python" - <<'PYTHON'
+          """Scheduled maintenance for Tank Battle: Reloaded's v3.1 room namespace."""
+          import json
+          import os
+          import re
+          import time
+          from collections import Counter
+
+          DATABASE = 'https://tank-battle-reload-default-rtdb.firebaseio.com'
+          PROJECT = 'tank-battle-reload'
+          ROOT = 'tankBattleRoomsV31'
+          FIVE_MINUTES = 300_000
+          THIRTY_MINUTES = 1_800_000
+          CODE = re.compile(r'^[A-Z0-9]{4,16}$')
+
+
+          def now_ms():
+              return int(time.time() * 1000)
+
+
+          def number(value):
+              return type(value) in (int, float) and 0 < value < 10**14
+
+
+          def lease_age(meta, now):
+              if not isinstance(meta, dict):
+                  return None
+              if meta.get('status') not in ('lobby', 'playing', 'closed'):
+                  return None
+              if not isinstance(meta.get('host'), str) or not meta['host']:
+                  return None
+              if not isinstance(meta.get('version'), str) or not re.fullmatch(r'3\.1(?:\.\d+)?', meta['version']):
+                  return None
+              if not number(meta.get('leaseUntil')) or not number(meta.get('createdAt')):
+                  return None
+              if meta['createdAt'] > now or meta['leaseUntil'] < meta['createdAt'] - 60_000:
+                  return None
+              if type(meta.get('term')) is not int or meta['term'] < 1:
+                  return None
+              return now - meta['leaseUntil']
+
+
+          def eligibility(meta, members, now):
+              age = lease_age(meta, now)
+              if age is None:
+                  return False, 'unknown_metadata'
+              if age < FIVE_MINUTES:
+                  return False, 'fresh_lease_or_grace_period'
+              if members is None or members == {}:
+                  return (True, 'empty_roster_30min') if age >= THIRTY_MINUTES else (False, 'empty_roster_grace_period')
+              if not isinstance(members, dict):
+                  return False, 'unknown_presence'
+              if any(isinstance(member, dict) and member.get('online') is True for member in members.values()):
+                  return False, 'connected_player'
+              if not all(isinstance(member, dict) and member.get('online') is False for member in members.values()):
+                  return False, 'unknown_presence'
+              return True, 'all_offline_5min'
+
+
+          def sweep(api, dry_run, clock=now_ms):
+              stats = Counter()
+              rooms, _ = api.get(ROOT, shallow=True)
+              if rooms is None:
+                  return stats
+              if not isinstance(rooms, dict):
+                  raise RuntimeError('Unexpected room index; no deletions attempted.')
+              for code in sorted(rooms):
+                  stats['rooms_checked'] += 1
+                  if not CODE.fullmatch(code):
+                      stats['unrecognized_code'] += 1
+                      continue
+                  path = f'{ROOT}/{code}'
+                  meta, _ = api.get(path + '/meta')
+                  age = lease_age(meta, clock())
+                  if age is None or age < FIVE_MINUTES:
+                      stats['unknown_metadata' if age is None else 'fresh_lease_or_grace_period'] += 1
+                      continue
+                  members, _ = api.get(path + '/members')
+                  eligible, reason = eligibility(meta, members, clock())
+                  if not eligible:
+                      stats[reason] += 1
+                      continue
+                  # Only candidates require downloading the larger full room checkpoint.
+                  # Re-evaluate from a single snapshot and delete only if nothing changed.
+                  snapshot, etag = api.get(path, etag=True)
+                  if not isinstance(snapshot, dict) or not etag or etag == 'null_etag' or etag == '*':
+                      stats['changed_or_missing'] += 1
+                      continue
+                  eligible, reason = eligibility(snapshot.get('meta'), snapshot.get('members'), clock())
+                  if not eligible:
+                      stats['changed_or_missing'] += 1
+                      continue
+                  stats['eligible'] += 1
+                  if dry_run:
+                      stats['would_delete'] += 1
+                  elif api.delete_if_match(path, etag):
+                      stats['deleted'] += 1
+                  else:
+                      stats['changed_or_missing'] += 1
+              return stats
+
+
+          class Firebase:
+              def __init__(self, session):
+                  self.session = session
+                  self.received = 0
+
+              def get(self, path, *, shallow=False, etag=False):
+                  response = self.session.get(DATABASE + '/' + path + '.json',
+                                              params={'shallow': 'true'} if shallow else None,
+                                              headers={'X-Firebase-ETag': 'true'} if etag else None,
+                                              timeout=20, allow_redirects=False)
+                  self.received += len(response.content)
+                  if response.status_code != 200:
+                      raise RuntimeError(f'Firebase read failed (HTTP {response.status_code}).')
+                  return response.json(), response.headers.get('ETag')
+
+              def delete_if_match(self, path, etag):
+                  response = self.session.delete(DATABASE + '/' + path + '.json',
+                                                 headers={'If-Match': etag}, timeout=20,
+                                                 allow_redirects=False)
+                  self.received += len(response.content)
+                  if response.status_code == 412:
+                      return False  # concurrent room change; never retry a stale deletion
+                  if response.status_code != 200:
+                      raise RuntimeError(f'Firebase conditional deletion failed (HTTP {response.status_code}).')
+                  return True
+
+
+          def main():
+              from google.oauth2 import service_account
+              from google.auth.transport.requests import AuthorizedSession
+              secret = os.environ.get('TANK_FIREBASE_SERVICE_ACCOUNT', '')
+              if not secret:
+                  raise RuntimeError('Set the TANK_FIREBASE_SERVICE_ACCOUNT repository secret first.')
+              info = json.loads(secret)
+              if info.get('project_id') != PROJECT or info.get('type') != 'service_account':
+                  raise RuntimeError('The service account must belong to the tank-battle-reload project.')
+              credentials = service_account.Credentials.from_service_account_info(
+                  info, scopes=['https://www.googleapis.com/auth/firebase.database',
+                                'https://www.googleapis.com/auth/userinfo.email'])
+              # Only the explicit repository opt-in enables deletion. Manual runs default to preview.
+              dry_run = (os.environ.get('CLEANUP_ENABLED') != 'true' or
+                         os.environ.get('MANUAL_PREVIEW') != 'false')
+              with AuthorizedSession(credentials) as session:
+                  api = Firebase(session)
+                  stats = sweep(api, dry_run)
+              mode = 'Preview — no deletions' if dry_run else 'Live cleanup'
+              lines = [f'### Tank Battle: Reloaded — {mode}', '',
+                       f'- Rooms checked: {stats["rooms_checked"]}',
+                       f'- Eligible: {stats["eligible"]}',
+                       f'- Deleted: {stats["deleted"]}',
+                       f'- Would delete (preview): {stats["would_delete"]}',
+                       f'- Changed/reconnected before deletion: {stats["changed_or_missing"]}',
+                       f'- Firebase response payload: {api.received:,} bytes', '',
+                       'Other outcomes:']
+              excluded = {'rooms_checked', 'eligible', 'deleted', 'would_delete', 'changed_or_missing'}
+              lines += [f'- {key.replace("_", " ")}: {value}' for key, value in sorted(stats.items()) if key not in excluded]
+              summary = '\n'.join(lines) + '\n'
+              print(summary)
+              if os.environ.get('GITHUB_STEP_SUMMARY'):
+                  with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as file:
+                      file.write(summary)
+
+
+          if __name__ == '__main__':
+              try:
+                  main()
+              except Exception as exc:
+                  # Never print credential JSON, HTTP bodies, private room codes or access tokens.
+                  print('Cleanup stopped:', str(exc) if type(exc) is RuntimeError else type(exc).__name__)
+                  raise SystemExit(1) from None
+          PYTHON
