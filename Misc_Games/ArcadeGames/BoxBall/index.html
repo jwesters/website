@@ -63,7 +63,7 @@ function saveCheckpoint(){checkpoint={score,lives,nextLife};}
 function resetLevelClock(){timeLeft=cfg().time;shownSecond=-1;last=0;}
 function reset(){cancelDrag();grid=new Uint8Array(NX*NY);filled=0;build=null;flash=0;flashText='';bonus=0;const c=cfg();resetLevelClock();for(const [x,y,w,h] of c.cuts)for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)grid[j*NX+i]=2;playable=grid.reduce((n,v)=>n+(v===0),0);balls=[];let seed=9187+c.arena*367;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};for(let i=0;i<c.n;i++){let x,y;do{x=R+24+rand()*(W-2*(R+24));y=R+24+rand()*(H-2*(R+24));}while(collides(x,y)||balls.some(b=>Math.hypot(b.x-x,b.y-y)<R*5));let a=(rand()*.55+.35)*(rand()<.5?-1:1),speed=BALL*c.s;balls.push({x,y,vx:Math.cos(a)*speed*(rand()<.5?-1:1),vy:Math.sin(a)*speed});}redrawCaptured();hud();status('Draw your first box');}
 function setMode(m){
- mode=m;const utility=['help','settings','scores'].includes(m);$('#overlay').classList.toggle('utility',utility);$('#dialogText').hidden=utility;$('#helpContent').hidden=m!=='help';$('#settingsContent').hidden=m!=='settings';$('#scoresContent').hidden=m!=='scores';$('#resultScores').hidden=!['lost','complete'].includes(m);$('#resultScores').textContent=runSubmitted?'High scores':'High scores / save';$('#pause').textContent=m==='paused'?'Resume':'Pause';$('#pause').disabled=!['playing','paused'].includes(m);$('#restart').disabled=!['playing','paused'].includes(m);for(const id of ['help','settings','scores'])$('#'+id).disabled=['help','confirm','settings','scores'].includes(m);$('#overlay').hidden=m==='playing';$('#resetDialog').hidden=m!=='confirm';$('#action').classList.toggle('danger',m==='confirm');
+ const previousMode=mode;mode=m;const utility=['help','settings','scores'].includes(m);$('#overlay').classList.toggle('utility',utility);$('#dialogText').hidden=utility;$('#helpContent').hidden=m!=='help';$('#settingsContent').hidden=m!=='settings';$('#scoresContent').hidden=m!=='scores';$('#resultScores').hidden=!['lost','complete'].includes(m);$('#resultScores').textContent=runSubmitted?'High scores':'High scores / save';$('#pause').textContent=m==='paused'?'Resume':'Pause';$('#pause').disabled=!['playing','paused'].includes(m);$('#restart').disabled=!['playing','paused'].includes(m);for(const id of ['help','settings','scores'])$('#'+id).disabled=['help','confirm','settings','scores'].includes(m);$('#overlay').hidden=m==='playing';$('#resetDialog').hidden=m!=='confirm';$('#action').classList.toggle('danger',m==='confirm');
  const next=LEVELS[level];const info={
  ready:['BoxBall','50 levels · 10 arenas · 1–5 balls per arena.\nDraw boxes, avoid balls and beat the clock.','Play'],
  paused:['Paused','The arena and timer are paused.','Resume'],
@@ -72,9 +72,9 @@ function setMode(m){
  lost:['Game over',`Level ${level} · Final score: ${score.toLocaleString('en-US')}\n${flashText||'Out of lives'}`,'New game'],
  help:['How to play','','Close'],settings:['Settings','','Close'],scores:['High scores','','Close'],
  confirm:['Start a new game?','Your current level, score and progress will be lost. You will return to Level 1.','New game']
- }[m];if(info){$('#dialogTitle').textContent=info[0];$('#dialogText').textContent=info[1];$('#action').textContent=info[2];}syncMusic();
+ }[m];if(info){$('#dialogTitle').textContent=info[0];$('#dialogText').textContent=info[1];$('#action').textContent=info[2];}syncMusic();if(previousMode==='playing'&&['lost','complete'].includes(m))checkFinishedScore();
 }
-function openDialog(m){if(['help','confirm','settings','scores'].includes(mode))return;returnMode=mode;returnStatus=drag?'Draw a box':$('#status').textContent;cancelDrag();setMode(m);if(m==='scores')openScores();}
+function openDialog(m,autoRows=null){if(['help','confirm','settings','scores'].includes(mode))return;returnMode=mode;returnStatus=drag?'Draw a box':$('#status').textContent;cancelDrag();setMode(m);if(m==='scores')openScores(autoRows);}
 function closeDialog(){if(saving)return;if(!['help','confirm','settings','scores'].includes(mode))return;leaderSeq++;setMode(returnMode);status(returnStatus);}
 function requestRestart(){if(['playing','paused'].includes(mode))openDialog('confirm');}
 
@@ -167,7 +167,7 @@ function nameError(input) {
 }
 
 const MAX_SCORE=4000000, MAX_ROWS=10;
-let clientPromise, authPromise, leaderSeq=0, saving=false;
+let clientPromise, authPromise, leaderSeq=0, saving=false, checkedRun='';
 function makeId(){try{return Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')}catch{return ''}}
 function client(){if(!clientPromise)clientPromise=(async()=>{const base='https://www.gstatic.com/firebasejs/11.10.0/firebase-';const [a,b,f]=await Promise.all(['app','auth','firestore'].map(n=>import(base+n+'.js')));const app=a.getApps().find(x=>x.name==='pool-stack-leaderboard')||a.initializeApp(firebaseConfig,'pool-stack-leaderboard');const db=f.getFirestore(app);return {f,b,db,auth:b.getAuth(app),ref:f.doc(db,'arcadeLeaderboards','boxball-alltime')}})().catch(e=>{clientPromise=null;throw e});return clientPromise}
 async function user(c){if(!authPromise)authPromise=(async()=>{await c.auth.authStateReady();return c.auth.currentUser||(await c.b.signInAnonymously(c.auth)).user})().catch(e=>{authPromise=null;throw e});return authPromise}
@@ -179,8 +179,29 @@ function showRows(rows){const tbody=$('#scoreRows');tbody.replaceChildren();for(
 function leaderError(e){const code=e?.code||'';if(code.includes('permission-denied'))return 'Leaderboard access denied. Check the BoxBall Firestore rules.';if(code.includes('operation-not-allowed'))return 'Enable anonymous sign-in in Firebase.';return 'Online scores unavailable. Check your connection and try again.'}
 function deadline(p,ms=12000){let t;return Promise.race([p,new Promise((_,reject)=>{t=setTimeout(()=>reject(Error('timeout')),ms)})]).finally(()=>clearTimeout(t))}
 const isFinished=()=>['lost','complete'].includes(returnMode)&&score>0&&score<=MAX_SCORE&&runId;
-async function loadScores(){const seq=++leaderSeq;$('#refreshScores').disabled=true;$('#submitScore').hidden=true;$('#leaderMessage').textContent='Loading scores…';$('#scoreRows').replaceChildren();try{const c=await deadline(client());const rows=readRows(await deadline(c.f.getDocFromServer(c.ref)));if(seq!==leaderSeq||mode!=='scores')return;showRows(rows);const previous=rows.some(r=>r.id===runId);if(previous)runSubmitted=true;const eligible=isFinished()&&!runSubmitted&&qualifies(rows,score);$('#submitScore').hidden=!eligible;$('#leaderMessage').textContent=runSubmitted?'Your score has been saved.':eligible?'Your score of '+score.toLocaleString('en-CA')+' qualifies!':isFinished()?'Your score did not reach the top 10.':rows.length?'':'No scores yet.';}catch(e){if(seq===leaderSeq&&mode==='scores')$('#leaderMessage').textContent=leaderError(e)}finally{if(seq===leaderSeq)$('#refreshScores').disabled=false}}
-function openScores(){$('#submitMessage').textContent='';$('#nickname').value=localStorageSafe('poolStackNickname');loadScores()}
+function displayScores(rows){
+ showRows(rows);const previous=rows.some(r=>r.id===runId);if(previous)runSubmitted=true;
+ const eligible=isFinished()&&!runSubmitted&&qualifies(rows,score);
+ $('#submitScore').hidden=!eligible;
+ $('#dialogTitle').textContent=eligible?'New high score!':'High scores';
+ $('#leaderMessage').textContent=runSubmitted?'Your score has been saved.':eligible?'Your score of '+score.toLocaleString('en-CA')+' qualifies! Enter your nickname to save it.':isFinished()?'Your score did not reach the top 10.':rows.length?'':'No scores yet.';
+}
+async function loadScores(){const seq=++leaderSeq;$('#refreshScores').disabled=true;$('#submitScore').hidden=true;$('#leaderMessage').textContent='Loading scores…';$('#scoreRows').replaceChildren();try{const c=await deadline(client());const rows=readRows(await deadline(c.f.getDocFromServer(c.ref)));if(seq!==leaderSeq||mode!=='scores')return;displayScores(rows);}catch(e){if(seq===leaderSeq&&mode==='scores')$('#leaderMessage').textContent=leaderError(e)}finally{if(seq===leaderSeq)$('#refreshScores').disabled=false}}
+function openScores(autoRows=null){$('#submitMessage').textContent='';$('#nickname').value=localStorageSafe('poolStackNickname');if(autoRows!==null){leaderSeq++;$('#refreshScores').disabled=false;displayScores(autoRows);$('#nickname').focus({preventScroll:true});}else loadScores()}
+async function checkFinishedScore(){
+ const id=runId,points=score,finishedMode=mode;
+ if(!id||points<=0||points>MAX_SCORE||runSubmitted||checkedRun===id)return;
+ checkedRun=id;
+ $('#resultScores').textContent='Checking high score…';
+ // Do not delay replay or interrupt a new run if Firebase is slow or offline.
+ try{
+  const rows=await deadline((async()=>{const c=await client();return readRows(await c.f.getDocFromServer(c.ref));})(),8000);
+  if(runId!==id||mode!==finishedMode||runSubmitted)return;
+  if(rows.some(r=>r.id===id)){runSubmitted=true;return;}
+  if(qualifies(rows,points))openDialog('scores',rows);
+ }catch(e){/* Offline play remains available; the manual score button can retry. */}
+ finally{if(runId===id)$('#resultScores').textContent=runSubmitted?'High scores':'High scores / save';}
+}
 function localStorageSafe(k){try{return localStorage.getItem(k)||''}catch{return ''}}
 $('#refreshScores').onclick=loadScores;
 $('#submitScore').onsubmit=async e=>{e.preventDefault();if(saving||runSubmitted||!isFinished())return;const name=$('#nickname').value.trim(),err=nameError(name);if(err){$('#submitMessage').textContent=err;return}const id=runId,points=score,stage=level;const seq=leaderSeq;saving=true;$('#saveScore').disabled=true;$('#refreshScores').disabled=true;$('#action').disabled=true;$('#submitMessage').textContent='Saving…';try{const c=await deadline(client());const u=await deadline(user(c));const result=await c.f.runTransaction(c.db,async tx=>{const snap=await tx.get(c.ref),rows=readRows(snap);if(rows.some(r=>r.id===id))return 'saved';if(!qualifies(rows,points))return 'full';const row={id,name,score:points,level:stage,uid:u.uid,achievedAt:c.f.Timestamp.now()};const keep=rows.length===MAX_ROWS?rows.filter(r=>r.id!==rankRows(rows).at(-1).id):rows;tx.set(c.ref,{rows:[...keep,row],updatedAt:c.f.serverTimestamp()});return 'saved'});if(runId===id&&result==='saved'){runSubmitted=true;try{localStorage.setItem('poolStackNickname',name)}catch{}}if(seq===leaderSeq&&mode==='scores'){await loadScores();$('#submitMessage').textContent=result==='saved'?'Score saved!':'Another player reached the top ten first.'}}catch(e){if(seq===leaderSeq&&mode==='scores')$('#submitMessage').textContent=leaderError(e)}finally{saving=false;$('#saveScore').disabled=false;$('#refreshScores').disabled=false;$('#action').disabled=false}};
