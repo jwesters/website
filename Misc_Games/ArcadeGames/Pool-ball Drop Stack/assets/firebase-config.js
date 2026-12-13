@@ -1,12 +1,11 @@
 window.POOL_STACK_FIREBASE = {
   enabled: true,
   firebaseConfig: {
-    apiKey: "AIzaSyCc2JWNxAne5fe94bdP0Wfsqfs2_e8Wcjo",
-    authDomain: "tank-battle-reload.firebaseapp.com",
-    databaseURL: "https://tank-battle-reload-default-rtdb.firebaseio.com",
-    projectId: "tank-battle-reload",
-    storageBucket: "tank-battle-reload.firebasestorage.app",
-    messagingSenderId: "444098297365",
-    appId: "1:444098297365:web:62d1add63ba147885b981c"
+    apiKey: "AIzaSyAP00RIGw4Jb400CHZ4OgT3s3mr7TjbwRY",
+    authDomain: "pool-ball-drop-stack.firebaseapp.com",
+    projectId: "pool-ball-drop-stack",
+    storageBucket: "pool-ball-drop-stack.firebasestorage.app",
+    messagingSenderId: "590952943646",
+    appId: "1:590952943646:web:6a2db7820504ab21c55e0f"
   }
 };
