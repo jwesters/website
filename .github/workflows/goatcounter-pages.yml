@@ -1,0 +1,109 @@
+name: Deploy Website with GoatCounter
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build website
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./
+          destination: ./_site
+
+      - name: Fix generated file permissions
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" _site
+          chmod -R u+rwX _site
+
+      - name: Insert GoatCounter tracking
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          script = b'''<script data-goatcounter="https://jwesters.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>'''
+
+          added = 0
+          skipped = 0
+
+          root = Path("_site")
+
+          if not (root / "index.html").is_file():
+              raise RuntimeError("Homepage is missing from build.")
+
+          for file in root.rglob("*"):
+              if not file.is_file():
+                  continue
+
+              if file.suffix.lower() not in (".html", ".htm"):
+                  continue
+
+              content = file.read_bytes()
+
+              if b"data-goatcounter" in content.lower():
+                  skipped += 1
+                  continue
+
+              matches = list(re.finditer(
+                  rb"</body\s*>", content, re.I
+              ))
+
+              if not matches:
+                  matches = list(re.finditer(
+                      rb"</html\s*>", content, re.I
+                  ))
+
+              position = matches[-1].start() if matches else len(content)
+
+              content = (
+                  content[:position]
+                  + b"\n" + script + b"\n"
+                  + content[position:]
+              )
+
+              file.write_bytes(content)
+              added += 1
+              print(f"Added tracking: {file}")
+
+          print(f"Updated: {added}")
+          print(f"Already installed: {skipped}")
+          PY
+
+      - name: Upload website
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./_site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v5
