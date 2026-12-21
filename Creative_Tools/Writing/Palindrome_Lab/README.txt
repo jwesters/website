@@ -1,8 +1,8 @@
-PALINDROME LAB 4.1 — STOP SEARCH & CENTERED ICON
+PALINDROME LAB 5.0 — EXPANDED GRAMMAR & CONTRACTIONS
 =====================================================
 Extract the ZIP, then open index.html in a modern browser. Keep the assets folder beside index.html. You can publish both to GitHub Pages. No external libraries, API keys, installation or internet connection are needed.
 
-Version 4 includes 105,228 distinct, usable dictionary entries when all proper-noun categories are enabled. The full dictionary is always used: familiar words receive preferential quality scores. Counts represent distinct spelling forms and named entries, not just root words. Overlapping categories are deduplicated in the active total. The general dictionary includes 97,203 entries exclusive of proper-name-only entries. The proper-noun database includes 8,958 distinct named entries, organized in eight independently selectable categories:
+Version 5 retains the full dictionary from v4 and adds contractions, participles and more correctly classified common foods. The full dictionary is always used: familiar words receive preferential quality scores. Counts represent distinct spelling forms and named entries, not just root words. Overlapping categories are deduplicated in the active total. The general dictionary includes more than 97,200 entries exclusive of proper-name-only entries. The proper-noun database includes 8,958 distinct named entries, organized in eight independently selectable categories:
 - First names (1,671; familiar international names and spelling variants)
 - Surnames (1,617)
 - Brands
@@ -17,6 +17,8 @@ All categories are initially selected. Open Proper nouns in search settings to i
 Type an exact word or name into Include a word or name, including a multiword restaurant, location or vehicle model. Case, accents and reasonable variants of punctuation are recognized. Not every entry will necessarily form a palindrome under your selected grammar and length filters. If no results are found, try a broader word/character range, more proper-noun categories, or Playful quality. Longer names are often harder to match.
 
 The search matches letters and digits from opposite ends and prunes branches that cannot match. Each result is independently checked for exact character symmetry. Spaces, punctuation and capitalization are ignored; accents are folded to their Latin base letters. Digits are retained, so 3M ran a tan arm is rejected. Older saved favourites are rechecked automatically. Word length counts whitespace-delimited words rather than treating an entire multiword name as one word. Display names preserve their original capitalization and punctuation.
+
+New grammar supports subject–auxiliary contractions, negative contractions, common past participles, commands starting with go/come, noun modifiers and combinations of complete clauses. Contractions count as one word and preserve their apostrophes; punctuation is ignored only for matching. The Multiple clauses / sentences filter focuses on these longer patterns. These are grammar templates rather than prerecorded answers: search for salami to try the new grammar.
 
 Named-entity grammar patterns cover people, brand/commercial statements, vehicle and product references, locations, direct addresses, commands and questions. The grammar engine is experimental. Part-of-speech labels for the full dictionary are inferred from spelling rules and attested inflections, and semantic scoring is heuristic; grammatical fluency, originality relative to published palindromes and meaningfulness are not guaranteed.
 

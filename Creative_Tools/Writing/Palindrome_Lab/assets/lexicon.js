@@ -139,3 +139,53 @@ for(const [k,v] of Object.entries(ENTITY_VERBS)){
   if(!CORE_SETS.known.has(w)){CORE_LEX.known.push(w);CORE_SETS.known.add(w);CORE_KNOWN.add(w)}
  }
 }
+
+// Contractions are one spoken/written word and keep their apostrophes for display.
+// The search normalizes them only for the character comparison.
+function registerGrammarSlot(key,expanded,core=expanded){
+ const full=[...new Set(expanded)],familiar=[...new Set(core)];
+ LEX[key]=full;CORE_LEX[key]=familiar;
+ EXPANDED_SETS[key]=new Set(full);CORE_SETS[key]=new Set(familiar);
+ for(const w of full)if(!EXPANDED_SETS.known.has(w)){EXPANDED_SETS.known.add(w);LEX.known.push(w)}
+ for(const w of familiar){CORE_KNOWN.add(w);if(!CORE_SETS.known.has(w)){CORE_SETS.known.add(w);CORE_LEX.known.push(w)}}
+}
+// Improve food classification for ordinary foods inferred as generic nouns.
+const additionalFood='salami pepperoni bologna sausage chorizo prosciutto pancetta pastrami mortadella kielbasa bratwurst schnitzel cutlet meatball meatloaf dumpling ravioli tortellini cannelloni lasagna lasagne macaroni spaghetti linguine fettuccine gnocchi risotto couscous falafel hummus tahini kebab shawarma paneer tofu tempeh miso sushi sashimi udon ramen taco tamale tostada enchilada quesadilla nacho burrito tortilla empanada pierogi poutine goulash strudel baklava brioche baguette ciabatta focaccia croissant scone muffin granola muesli oatmeal porridge pudding custard yogurt yoghurt gelato sorbet sherbet smoothie milkshake sundae crepe waffle pancake fritter omelet omelette quiche frittata consommé chowder bisque gazpacho stew curry chili chutney relish salsa pickle sauerkraut kimchi marmalade marmite relish vinegar mustard ketchup mayonnaise aioli pesto'.split(' ').map(entryKey);
+for(const [dict,sets] of [[LEX,EXPANDED_SETS],[CORE_LEX,CORE_SETS]]){
+ const massFoods=new Set('bologna pepperoni prosciutto pancetta pastrami mortadella macaroni spaghetti linguine fettuccine risotto couscous hummus tahini paneer tofu tempeh miso sushi sashimi udon ramen nacho granola muesli oatmeal porridge custard yogurt yoghurt gelato sorbet sherbet consommé bisque gazpacho goulash chili chutney relish salsa sauerkraut kimchi marmalade marmite vinegar mustard ketchup mayonnaise aioli pesto'.split(' ').map(entryKey));
+ for(const w of additionalFood){
+  const slots=massFoods.has(w)?['mass','bare','objBare','foodBare','known']:['food','count','thing','known'];
+  for(const slot of slots)if(!sets[slot].has(w)){sets[slot].add(w);dict[slot].push(w)}
+ }
+}
+for(const w of additionalFood)CORE_KNOWN.add(w);
+const contractSlots={
+ contractBe:["i'm","you're","he's","she's","it's","we're","they're","that's"],
+ contractBeS:["i'm","you're","he's","she's","it's","that's"],
+ contractBeP:["you're","we're","they're"],
+ contractModal:["i'll","you'll","he'll","she'll","it'll","we'll","they'll","i'd","you'd","he'd","she'd","we'd","they'd"],
+ contractHave:["i've","you've","we've","they've","he's","she's","it's","i'd","you'd","he'd","she'd","we'd","they'd"],
+ negModal:["can't","cannot","couldn't","won't","wouldn't","shouldn't","mustn't","mightn't","shan't"],
+ negDoP:["don't","didn't"], negDoS:["doesn't","didn't"],
+ negBeS:["isn't","wasn't"], negBeP:["aren't","weren't"], negBeI:["wasn't"],
+ negHaveS:["hasn't","hadn't"], negHaveP:["haven't","hadn't"],
+ negCommand:["don't"], inclusiveCommand:["let's"],
+ goLead:['go','come'], article:['a','an'], subjectI:['i'], subjectOtherP:['you','we','they'],
+};
+for(const [k,list] of Object.entries(contractSlots))registerGrammarSlot(k,list);
+// Noun adjuncts remain separate words; the head carries number and agreement.
+const nounMods=d=>[...new Set([...d.count,...d.mass])];
+const foodMods=d=>[...new Set([...d.food,...d.foodP,...additionalFood,...d.mass.filter(w=>['meat','milk','bread','cheese','rice','water','wine','tea','coffee','sugar','salt','butter','flour'].includes(w))])];
+registerGrammarSlot('nounMod',nounMods(LEX),nounMods(CORE_LEX));
+registerGrammarSlot('foodMod',foodMods(LEX),foodMods(CORE_LEX));
+registerGrammarSlot('compoundHead',LEX.count,CORE_LEX.count);
+registerGrammarSlot('compoundPluralHead',LEX.plural,CORE_LEX.plural);
+// Common, unambiguous participles provide grammatical perfect-tense contractions.
+const participleIrregular={
+ see:'seen',eat:'eaten',run:'run',lead:'led',make:'made',meet:'met',win:'won',go:'gone',come:'come',write:'written',read:'read',feed:'fed',sell:'sold',buy:'bought',tell:'told',say:'said',take:'taken',give:'given',get:'gotten',catch:'caught',hear:'heard',hold:'held',bite:'bitten',bend:'bent',break:'broken',build:'built',blow:'blown',fly:'flown',draw:'drawn',drink:'drunk',sing:'sung',sink:'sunk',sleep:'slept',sit:'sat',stand:'stood',swim:'swum',throw:'thrown',grow:'grown',know:'known',leave:'left',feel:'felt',ride:'ridden',rise:'risen',fall:'fallen',find:'found',hang:'hung',hide:'hidden',wake:'woken',wear:'worn',seek:'sought',send:'sent',lend:'lent',spend:'spent',steal:'stolen',sweep:'swept',weep:'wept',keep:'kept',lose:'lost',spin:'spun',strike:'struck',shake:'shaken',tear:'torn',teach:'taught',choose:'chosen',bear:'borne',lie:'lain',light:'lit',flee:'fled',deal:'dealt',dig:'dug',die:'died',shine:'shone',freeze:'frozen',be:'been',do:'done',have:'had',hurt:'hurt',hit:'hit',cut:'cut',put:'put',set:'set',let:'let',cost:'cost',burst:'burst',spread:'spread',cast:'cast',shut:'shut',quit:'quit',beat:'beaten',forget:'forgotten',forgive:'forgiven',begin:'begun',become:'become'
+};
+for(const cat of ['verbT','verbI']){
+ const key=cat==='verbT'?'participleT':'participleI',past=cat==='verbT'?'pastT':'pastI';
+ const forms=d=>[...new Set([...d[past].filter(w=>w.endsWith('ed')&&!['fled','bled','bred','fed','led','shed','sped','wed'].includes(w)),...d[cat].filter(v=>participleIrregular[v]).map(v=>participleIrregular[v])])];
+ registerGrammarSlot(key,forms(LEX),forms(CORE_LEX));
+}

@@ -4,9 +4,9 @@ const reverse = s => s.split('').reverse().join('');
 const isPalindrome = s => {const n=normalize(s);return n.length>0&&n===reverse(n)};
 function makePatterns(){
   const patterns=[], seen=new Set();
-  function add(parts,kind,quality=78,ending='.', group='statement'){
+  function add(parts,kind,quality=78,ending='.', group='statement',priorityBoost=0){
     const key=parts.join(' ')+'|'+ending;if(seen.has(key)||parts.length<2)return;
-    seen.add(key);patterns.push({parts,kind,quality,ending,group});
+    seen.add(key);patterns.push({parts,kind,quality,ending,group,priorityBoost});
   }
   const objects=[['objBare'],['det','count'],['det','adj','count'],['detP','plural'],['adj','bare'],['name']];
   const subs=[{w:['name'],single:true},{w:['subjectS'],single:true},{w:['subject'],single:false},{w:['det','person'],single:true},{w:['det','animal'],single:true},{w:['mass'],single:true},{w:['plural'],single:false},{w:['detP','plural'],single:false},{w:['det','adj','person'],single:true},{w:['det','adj','animal'],single:true},{w:['adj','plural'],single:false}];
@@ -258,10 +258,87 @@ function makePatterns(){
     add([...h,'pastI','adv'],'Named-product past tense',86);
   }
   add(['verbI','placePrep','placeProper'],'Location command',88,'.','command');
+  // Productive contractions, noun adjuncts and independently punctuated clauses.
+  // These are grammatical slot sequences, never saved palindrome strings.
+  const shortObjects=[['objBare'],['article','count'],['det','adj','count'],['detP','plural'],['name']];
+  const compounds=[['article','nounMod','compoundHead'],['detP','nounMod','compoundPluralHead']];
+  for(const obj of [...shortObjects,...compounds]){
+    add(['goLead','verbT',...obj],'Command',92,'.','command');
+    for(const neg of ['negCommand','inclusiveCommand'])add([neg,'verbT',...obj],'Command',90,'.','command');
+    add(['contractModal','verbT',...obj],'Contracted statement',92);
+    add(['contractHave','participleT',...obj],'Contracted statement',91);
+    add(['contractBe','verbTing',...obj],'Contracted statement',92);
+    for(const subj of [['subject'],['subjectS'],['name'],['det','person'],['det','animal']]){
+      const sg=subj.at(-1)!=='subject';
+      add([...subj,sg?'negDoS':'negDoP','verbT',...obj],'Contracted statement',91);
+      add([...subj,'negModal','verbT',...obj],'Contracted statement',91);
+      add([...subj,sg?'negHaveS':'negHaveP','participleT',...obj],'Contracted statement',90);
+    }
+    if(compounds.includes(obj)){
+      add(['verbT',...obj],'Compound noun command',91,'.','command');
+      const beContract=obj[0]==='article'?'contractBeS':'contractBeP';
+      add([beContract,...obj],'Compound noun description',94);
+      add([beContract,'neg',...obj],'Compound noun description',92);
+      for(const subj of [['subjectS'],['name'],['det','person']]){
+        if(obj[0]==='article')add([...subj,'beS',...obj],'Compound noun description',93);
+        add([...subj,'verbT3',...obj],'Compound noun statement',92);
+      }
+      add(['subject','verbT',...obj],'Compound noun statement',91);
+      add(['did','subject','verbT',...obj],'Compound noun question',91,'?','question');
+      add(['did','name','verbT',...obj],'Compound noun question',91,'?','question');
+    }
+  }
+  for(const tail of [[],['adv'],['prep','objBare'],['prep','det','place']]){
+    add(['goLead','verbI',...tail],'Command',90,'.','command');
+    add(['negCommand','verbI',...tail],'Command',90,'.','command');
+    add(['inclusiveCommand','verbI',...tail],'Command',90,'.','command');
+    add(['contractModal','verbI',...tail],'Contracted statement',91);
+    add(['contractHave','participleI',...tail],'Contracted statement',91);
+    add(['contractBe','verbIing',...tail],'Contracted statement',92);
+    for(const subj of [['subject'],['subjectS'],['name']]){
+      const sg=subj[0]!=='subject';
+      add([...subj,sg?'negDoS':'negDoP','verbI',...tail],'Contracted statement',91);
+      add([...subj,'negModal','verbI',...tail],'Contracted statement',91);
+      add([...subj,sg?'negHaveS':'negHaveP','participleI',...tail],'Contracted statement',91);
+    }
+  }
+  for(const pred of [['adj'],['neg','adj'],['article','count'],['prep','det','place'],['adv','adj']]){
+    add([pred[0]==='article'?'contractBeS':'contractBe',...pred],'Contracted description',94);
+    for(const subj of [['subjectI'],['subjectOtherP'],['subjectS'],['name'],['det','person'],['det','animal'],['plural']]){
+      const sg=!['subjectOtherP','plural'].includes(subj[0]);
+      if(pred[0]==='article'&&!sg)continue;
+      add([...subj,subj[0]==='subjectI'?'negBeI':sg?'negBeS':'negBeP',...pred],'Contracted description',92);
+    }
+  }
+  // Compose short complete clauses. The first phrase ends in a semicolon
+  // (or a period for questions), never an ungrammatical comma splice.
+  const joinClauses=(a,b,mark=';',boost=0,quality=94)=>{
+    const first=[...a];first[first.length-1]+=mark;
+    add([...first,...b],'Multiple clauses',quality,'.','multi',boost);
+  };
+  const imperatives=[['verbT','article','count'],['verbT','objBare'],['goLead','verbT','article','count'],['goLead','verbI'],['negCommand','verbI'],['verbI']];
+  const descriptions=[['contractBe','adj'],['contractBeS','article','count'],['contractBeS','article','nounMod','compoundHead'],['subjectS','beS','adj'],['name','beS','adj'],['subject','verbI'],['contractModal','verbI'],['contractBe','verbIing']];
+  // Narrow, useful food/compound-noun domains are prioritized, while broad
+  // grammar variants below retain use of the full dictionary.
+  for(const verb of [['goLead','verbT'],['verbT']]){
+    joinClauses([...verb,'article','food'],['contractBeS','article','foodMod','compoundHead'],';',48,99);
+    joinClauses([...verb,'article','food'],['contractBeS','article','nounMod','compoundHead'],';',23,97);
+    joinClauses([...verb,'article','count'],['contractBeS','article','foodMod','compoundHead'],';',22,97);
+  }
+  for(const a of imperatives)for(const b of descriptions){
+    joinClauses(a,b,';',5,96);
+    joinClauses(b,a,'.',3,95);
+  }
+  for(const a of descriptions)for(const b of descriptions){
+    joinClauses(a,b,'.',2,96);
+  }
+  for(const a of [['does','subjectS','verbI'],['did','name','verbI'],['modal','subject','verbI'],['beS','it','adj']]){
+    for(const b of descriptions.slice(0,5))joinClauses(a,b,'?',4,96);
+  }
   return patterns;
 }
 const PATTERNS=makePatterns();
-const slotKey=s=>s.replace(/[:"]/g,'');
+const slotKey=s=>s.replace(/[:";.?!]/g,'');
 const cache=new Map();
 function hasSlotWord(slot,w,opts={}){
  const proper=properForSlot(slot,opts);
@@ -278,7 +355,7 @@ function keywordKey(input,opts={}){
 }
 function indexFor(slot,backwards,opts={},custom=''){
   const proper=properForSlot(slot,opts);
-  const makeItem=w=>{const letters=proper?normalize(w):w;return {w,s:backwards?reverse(letters):letters,nw:proper?countEntryWords(w):1}};
+  const makeItem=w=>{const letters=normalize(w);return {w,s:backwards?reverse(letters):letters,nw:proper?countEntryWords(w):1}};
   if(custom){
     const all=hasSlotWord(slot,custom,opts)?[makeItem(custom)]:[];
     return {all,match(p){return !p||all[0]&&(p.startsWith(all[0].s)||all[0].s.startsWith(p))?all:[]}};
@@ -324,12 +401,14 @@ function format(parts,ws,ending,opts){
     let s=parts[i];
     const proper=properForSlot(slotKey(s),opts);
     if(proper)w=proper.map.get(w)||w;
-    else if(w==='i')w='I';
+    else if(w==='i'||w.startsWith("i'"))w='I'+w.slice(1);
+    if(i>0&&/[.!?]$/.test(parts[i-1])&&!proper)w=w[0].toUpperCase()+w.slice(1);
     if(s.startsWith(':')&&i>0)w=', '+w;
     if(s.startsWith('"'))w='“'+w;
     if(s.endsWith('":'))w+=',”';
     else if(s.endsWith('"'))w+='.”';
     else if(s.endsWith(':'))w+=',';
+    else if(/[;.?!]$/.test(s))w+=s.at(-1);
     return w;
   }).join(' ').replace(/ ,/g,',');
   if(!PROPER_SLOT_CATS[slotKey(parts[0])]){
@@ -342,9 +421,10 @@ function format(parts,ws,ending,opts){
 }
 const semantic = {};
 for(const k of ['name','person','personP','animal','animalP','thing','thingP','mass','food','foodP','place'])semantic[k]=new Set(LEX[k]);
-const subjectSlots=new Set(['name','person','personP','animal','animalP','mass','plural','subject','subjectS','count','bare','objBare','object','place','thing','thingP','food','foodP',...Object.keys(PROPER_SLOT_CATS).filter(k=>k!=='brandModifier')]);
+const subjectSlots=new Set(['name','person','personP','animal','animalP','mass','plural','subject','subjectS','count','bare','objBare','object','place','thing','thingP','food','foodP','compoundHead','compoundPluralHead','contractBe','contractBeS','contractBeP','contractModal','contractHave','subjectI','subjectOtherP',...Object.keys(PROPER_SLOT_CATS).filter(k=>k!=='brandModifier')]);
 function nounType(w,slot){
   if(slot==='commerce')return 'human';
+  if(['contractBe','contractBeS','contractBeP','contractModal','contractHave'].includes(slot))return /^(it|that)'/.test(w)?'unknown':'human';
   if(slot==='placeProper'||slot==='geoProper'||slot==='restaurantProper')return 'place';
   if(['properObject','vehicleProper','brandProper','companyProper'].includes(slot))return 'unknown';
   if(slot==='name'||['i','you','we','they','he','she','me','us','them','him','her'].includes(w))return 'human';
@@ -364,6 +444,7 @@ for(const v of [...LEX.verbT,...LEX.verbI]){
 }
 for(const [form,base] of Object.entries(EXPANDED_VERB_BASES))baseOf.set(form,base);
 for(const [form,base] of Object.entries(irregular))baseOf.set(form,base);
+for(const [base,form] of Object.entries(participleIrregular))baseOf.set(form,base);
 const setOf=s=>new Set(s.split(' '));
 const humanVerbs=setOf('add admire adopt arm ask bake ban book buy call carve check choose claim clip comb cook copy count date deem deny edit envy file film fix fool fry give greet guide hate help hire invite iron join judge know lace lead lend like list load love mail make mark mask mash match meet mend miss name need net note oil order own pack paint park pay peel pet pick pin place plant pluck polish pour praise press read rent roast rob save scare seek sell send serve sew share shave shield ship show sign sort spare study swap teach test thank trace treat trust tune use vet view vote wax weigh wish work wrap write agree boast brag care chat cheer dream fail knit listen nod obey plot pray relax sail talk toil try wait waltz wonder work');
 const inanimateOK=setOf('age arise bend blink block boil burn carry catch choke clear close cool crack cut darken drag drift droop drop dry end escape elapse fade fail fall fill fire fit float flop flow fold freeze glow grow hang heat hide hit hold hurt land leak lie light live lock melt move occur open pass peel pop pose press pull push rain ring rise roll rot run sag shake shine shiver sink slip slow snap snow soak soar spin split spread stain stand start stay stop sting stick stink swell swing tick tilt tip turn twist warm wash warp wear whip whistle wipe');
@@ -372,14 +453,16 @@ const animateObject=setOf('adopt amuse annoy ask greet hire invite judge kiss na
 const edibleObject=setOf('bake boil broil chew cook eat fry grill mash peel roast sip taste');
 const movableObject=setOf('carry grab haul mail pack ship toss transport wrap stack');
 function semanticPenalty(p,ws){
-  let penalty=0, previousVerb=-1;
+  let penalty=0, previousVerb=-1,clauseStart=0;
   const slots=p.parts.map(slotKey);
   for(let i=0;i<ws.length;i++){
-    const sk=slots[i];if(!/^(verb[TI](3|ing)?|past[TI]|properVerb3?|properPast|companyVerb3|companyPast)$/.test(sk))continue;
+    if(i&&/[;.?!]$/.test(p.parts[i-1])){clauseStart=i;previousVerb=i-1;}
+    const sk=slots[i];if(!/^(verb[TI](3|ing)?|past[TI]|participle[TI]|properVerb3?|properPast|companyVerb3|companyPast)$/.test(sk))continue;
     const verb=baseOf.get(ws[i])||ws[i];
     let sub=-1;
-    if(p.group!=='command'&&p.kind!=='Reported speech'){
-      for(let j=i-1;j>previousVerb;j--)if(subjectSlots.has(slots[j])){sub=j;break}
+    const implicitCommand=p.group==='command'||['verbT','verbI','goLead','negCommand','inclusiveCommand'].includes(slots[clauseStart]);
+    if(!implicitCommand&&p.kind!=='Reported speech'){
+      for(let j=i-1;j>previousVerb&&j>=clauseStart;j--)if(subjectSlots.has(slots[j])){sub=j;break}
     }
     if(sub>=0){
       const st=nounType(ws[sub],slots[sub]);
@@ -392,7 +475,7 @@ function semanticPenalty(p,ws){
     if(/T/.test(sk)||/^(proper|company)/.test(sk)){
       let o=-1;
       for(let j=i+1;j<ws.length;j++){
-        if(['prep','conj','adv'].includes(slots[j])||/^(verb|past)/.test(slots[j])||p.parts[j].startsWith(':'))break;
+        if(/[;.?!]$/.test(p.parts[j-1])||['prep','conj','adv'].includes(slots[j])||/^(verb|past)/.test(slots[j])||p.parts[j].startsWith(':'))break;
         if(subjectSlots.has(slots[j])){o=j;break}
       }
       if(o>=0){
@@ -433,10 +516,16 @@ function evaluate(p,ws,opts){
   // Article phonetics, repetition, and simple determiner agreement.
   for(let i=0;i<ws.length-1;i++){
     if(ws[i]==='a'&&vowelSound(ws[i+1])||ws[i]==='an'&&!vowelSound(ws[i+1])) return null;
-    if(ws[i]===ws[i+1])return null;
+    if(ws[i]===ws[i+1]&&!/[;.?!]$/.test(p.parts[i]))return null;
     if(slotKey(p.parts[i])==='adj'&&subjectSlots.has(slotKey(p.parts[i+1]))&&['abed','ablaze','aboard','afloat','afraid','aglow','ahead','ajar','alight','alive','alone','along','aloof','amiss','apart','asleep','astray','athwart','awake','aware','away','awry','bereft','adrift','afoot','afire','aflutter','abroad','ashore'].includes(ws[i]))return null;
   }
-  const repeats=ws.length-new Set(ws).size;
+  // Repeating articles or pronouns in separate independent clauses is normal.
+  const content=ws.filter((w,i)=>!(p.group==='multi'&&/^(article|det|detP|subject|subjectS|subjectI|subjectOtherP|contractBeS|contractBeP|contractBe|contractModal|contractHave|conj|prep)$/.test(slotKey(p.parts[i]))));
+  const repeats=content.length-new Set(content).size;
+  for(let i=1;i<ws.length;i++){
+    if(ws[i-1]==='i'&&ws[i]==="aren't")return null;
+    if(ws[i-1]==='i'&&ws[i]==="isn't")return null;
+  }
   if(repeats>Math.floor(ws.length/3))return null;
   let score=p.quality - nameCount*2 - repeats*13 - semanticPenalty(p,ws);
   if(slotKey(p.parts[0])==='commerce'&&['sees','saw'].includes(ws[1]))score-=9;
@@ -461,6 +550,18 @@ function evaluate(p,ws,opts){
     // Favor the everyday dictionary when ranking otherwise equal sentences.
     if(!PROPER_SLOT_CATS[slot]&&!CORE_KNOWN.has(w)&&w.length<=4){
       score-=2;
+    }
+  }
+  // A person may be described metaphorically by an animal or familiar role,
+  // but arbitrary inanimate heads after a personal copula are less plausible.
+  for(let i=0;i<ws.length-1;i++){
+    const slot=slotKey(p.parts[i]);
+    if(!['nounMod','foodMod'].includes(slot))continue;
+    if(!['compoundHead','compoundPluralHead'].includes(slotKey(p.parts[i+1])))continue;
+    const head=ws[i+1],copula=ws[i-2]||'';
+    if(/^(i'm|you're|he's|she's|we're|they're)$/.test(copula)){
+      if(nounType(head,'count')==='thing'||nounType(head,'count')==='place')score-=17;
+      else if(nounType(head,'count')==='animal'&&!['hog','hound','dog','wolf','bear','fox','cat','pig','shark','rat','mouse','bird','chicken','cow','goat','ape','monkey','lion','tiger','eagle'].includes(head))score-=9;
     }
   }
   // Penalize unlikely trailing adverbs, abstract or strained phrases.
@@ -515,7 +616,7 @@ function* search(options={}){
     if(!opts.keyword)jobs.push({p,force:-1});
     else for(let j=0;j<p.parts.length;j++)if(hasSlotWord(slotKey(p.parts[j]),opts.keyword,opts))jobs.push({p,force:j});
   }
-  const priority=j=>j.p.parts.length*5-j.p.quality+Math.random()*10-(j.p.parts.some(s=>PROPER_SLOT_CATS[slotKey(s)]&&slotKey(s)!=='name')?8:0);
+  const priority=j=>j.p.parts.length*5-j.p.quality+Math.random()*7-(j.p.priorityBoost||0)*(opts.keyword||opts.group==='multi'?1.5:0.5)-(j.p.parts.some(s=>PROPER_SLOT_CATS[slotKey(s)]&&slotKey(s)!=='name')?8:0);
   jobs.forEach(j=>j.order=priority(j));
   jobs.sort((a,b)=>a.order-b.order);
   const seen=new Set();
