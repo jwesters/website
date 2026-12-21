@@ -13,7 +13,7 @@ What this version does differently:
 - Labels index.html links with the page's HTML title instead of "Index".
 - Can hide filenames containing "nsfw" with --hide-nsfw.
 - Also writes an education-only indexEDU.html by default.
-- Automatically writes sitemap.xml and creates/updates robots.txt for Google discovery.
+- Automatically writes sitemap.xml for Google discovery.
 - Detects Physical Education (PE) resources from folders, filenames and HTML titles.
 - Always keeps NSFW filenames/paths out of indexEDU.html.
 - Uses only the Python standard library (Git is optional for --recent-source git).
@@ -2585,23 +2585,6 @@ def write_sitemap(
     return len(urls)
 
 
-def ensure_robots_txt(root: Path, base_url: str) -> None:
-    """Create robots.txt or preserve its existing rules and add the sitemap directive."""
-    path = root / "robots.txt"
-    sitemap_url = base_url + "sitemap.xml"
-    directive = "Sitemap: " + sitemap_url
-    if not path.exists():
-        path.write_text("User-agent: *\nDisallow:\n\n" + directive + "\n", encoding="utf-8")
-        return
-    original = path.read_text(encoding="utf-8")
-    for line in original.splitlines():
-        match = re.match(r"^\s*sitemap\s*:\s*(.*?)\s*$", line.split("#", 1)[0], flags=re.IGNORECASE)
-        if match and match.group(1) == sitemap_url:
-            return
-    with path.open("a", encoding="utf-8") as stream:
-        stream.write(("" if not original or original.endswith("\n") else "\n") + directive + "\n")
-
-
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -2632,9 +2615,9 @@ def main() -> int:
     parser.add_argument("--prefer-page-titles", action="store_true", help="Use short HTML <title> text for non-index pages where available.")
 
     parser.add_argument("--site-url", type=site_url, default=DEFAULT_SITE_URL,
-                        help="Published website base URL used by sitemap.xml and robots.txt.")
-    parser.add_argument("--no-sitemap", action="store_true", help="Do not generate sitemap.xml or update robots.txt.")
-    parser.add_argument("--no-robots", action="store_true", help="Generate the sitemap without changing robots.txt.")
+                        help="Published website base URL used by sitemap.xml.")
+    parser.add_argument("--no-sitemap", action="store_true", help="Do not generate sitemap.xml.")
+    parser.add_argument("--no-robots", action="store_true", help=argparse.SUPPRESS)
 
     args = parser.parse_args()
 
@@ -2716,12 +2699,6 @@ def main() -> int:
     if not args.no_sitemap:
         sitemap_count = write_sitemap(root, entries, generated_paths, args.site_url)
         print(f"Wrote: {root / 'sitemap.xml'} ({sitemap_count} URLs)")
-        if not args.no_robots:
-            ensure_robots_txt(root, args.site_url)
-            print(f"Ready: {root / 'robots.txt'}")
-            if urlsplit(args.site_url).path != "/":
-                print("Note: robots.txt must be hosted at the domain root for crawlers. "
-                      "Submit the project sitemap directly in Google Search Console.")
 
     if args.strict_audit and issues_found:
         return 2
