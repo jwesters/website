@@ -2,7 +2,7 @@
  * The Firebase SDK is lazy-loaded; the campaign and audio remain offline-capable. */
 'use strict';
 window.NTOnline=(()=>{
- const config=window.NTFirebaseConfig,base='https://www.gstatic.com/firebasejs/10.14.1/',std='neon-tower-v1',daily='neon-tower-v1-daily',key='neonTower-online-outbox-v23';
+ const config=window.NTFirebaseConfig,base='https://www.gstatic.com/firebasejs/10.14.1/',std='neon-tower-v1',daily='neon-tower-v1-daily',mobileStd='neon-tower-v1-mobile',mobileDaily='neon-tower-v1-mobile-daily',key='neonTower-online-outbox-v23';
  const enabled=!!(config?.apiKey&&config?.projectId);
  let connecting=null,session=null,flushing=null;
  function error(message,code='neon/error'){return Object.assign(new Error(message),{code})}
@@ -28,12 +28,14 @@ window.NTOnline=(()=>{
    return withTimeout(connecting);
  }
  function uidOf(s){let uid=s.auth.currentUser?.uid;if(!uid)throw error('Sign-in expired.','neon/auth');return uid}
- function scorePath(kind,date,uid,id){return kind==='daily'?['arcadeDailyLeaderboards',daily,'days',dayIndex(date),'scores',uid]:['arcadeLeaderboards',std,'scores',uid+'_'+id]}
- function scoreCollection(kind,date){return kind==='daily'?['arcadeDailyLeaderboards',daily,'days',dayIndex(date),'scores']:['arcadeLeaderboards',std,'scores']}
- function attemptPath(date,uid){return ['arcadeDailyLeaderboards',daily,'days',dayIndex(date),'attempts',uid]}
- async function reserveDaily(date,name,id){
+ function platformOf(p){return p==='mobile'?'mobile':'desktop'}
+ function collections(platform){return platformOf(platform)==='mobile'?{std:mobileStd,daily:mobileDaily}:{std,daily}}
+ function scorePath(kind,date,uid,id,platform){let c=collections(platform);return kind==='daily'?['arcadeDailyLeaderboards',c.daily,'days',dayIndex(date),'scores',uid]:['arcadeLeaderboards',c.std,'scores',uid+'_'+id]}
+ function scoreCollection(kind,date,platform){let c=collections(platform);return kind==='daily'?['arcadeDailyLeaderboards',c.daily,'days',dayIndex(date),'scores']:['arcadeLeaderboards',c.std,'scores']}
+ function attemptPath(date,uid,platform){return ['arcadeDailyLeaderboards',collections(platform).daily,'days',dayIndex(date),'attempts',uid]}
+ async function reserveDaily(date,name,id,platform='desktop'){
    if(!NTNames.valid(name))throw error('Choose an appropriate nickname: 3–16 letters, numbers or underscores.','neon/name');
-   const s=await connect(),{fs,db}=s,uid=uidOf(s),ref=fs.doc(db,...attemptPath(date,uid));
+   const s=await connect(),{fs,db}=s,uid=uidOf(s),ref=fs.doc(db,...attemptPath(date,uid,platform));
    await withTimeout(fs.runTransaction(db,async tx=>{
      let old=await tx.get(ref);
      if(old.exists()){if(old.data().runId===id&&old.data().name===name)return;throw error('You have already attempted today’s online challenge.','neon/attempted')}
@@ -41,9 +43,9 @@ window.NTOnline=(()=>{
    }),18000);
    return {uid,id};
  }
- async function fetchBoard(kind,date){
+ async function fetchBoard(kind,date,platform='desktop'){
    const s=await connect(),{fs,db}=s;
-   const snap=await withTimeout(fs.getDocsFromServer(fs.query(fs.collection(db,...scoreCollection(kind,date)),fs.orderBy('score','desc'),fs.limit(10))));
+   const snap=await withTimeout(fs.getDocsFromServer(fs.query(fs.collection(db,...scoreCollection(kind,date,platform)),fs.orderBy('score','desc'),fs.limit(10))));
    return snap.docs.map(x=>x.data());
  }
  function dataFor(r,name,id,fs){return {name,runId:id,score:Math.max(0,Math.round(r.score)),kills:r.kills,attempts:r.attempts,deaths:r.deaths,highest:r.highest,lowest:r.lowest??null,floors:r.floors,floor:r.floor,descending:!!r.descending,seconds:Math.max(0,Math.round(r.seconds)),difficulty:r.difficulty,plus:!!r.plus,result:r.status,seed:r.seed,achievedAt:fs.serverTimestamp()}}
@@ -53,14 +55,14 @@ window.NTOnline=(()=>{
    const s=await connect(),{fs,db}=s,uid=uidOf(s),id=await runId(q.localId);
    if(q.uid&&q.uid!==uid)throw error('This result belongs to another anonymous session.','neon/identity');
    if(!q.uid){q.uid=uid;saveQueue()}
-   let ref=fs.doc(db,...scorePath(q.kind,q.date,uid,id)),entryId=ref.id,guard=fs.doc(db,'neonTowerSubmissionLimits',uid);
+   let platform=platformOf(q.result.platform),ref=fs.doc(db,...scorePath(q.kind,q.date,uid,id,platform)),entryId=ref.id,guard=fs.doc(db,'neonTowerSubmissionLimits',uid);
    await withTimeout(fs.runTransaction(db,async tx=>{
      let old=await tx.get(ref);
      if(old.exists()){
        if(old.data().runId===id&&old.data().score===q.result.score)return;
        throw error('This score has already been recorded.','neon/duplicate');
      }
-     tx.set(guard,{kind:q.kind,day:q.kind==='daily'?dayIndex(q.date):'',entryId,submittedAt:fs.serverTimestamp()});
+     tx.set(guard,{kind:platform==='mobile'?'mobile-'+q.kind:q.kind,day:q.kind==='daily'?dayIndex(q.date):'',entryId,submittedAt:fs.serverTimestamp()});
      tx.set(ref,dataFor(q.result,q.name,id,fs));
    }),18000);
  }
