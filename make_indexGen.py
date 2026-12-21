@@ -13,6 +13,7 @@ What this version does differently:
 - Labels index.html links with the page's HTML title instead of "Index".
 - Can hide filenames containing "nsfw" with --hide-nsfw.
 - Also writes an education-only indexEDU.html by default.
+- Automatically writes sitemap.xml and creates/updates robots.txt for Google discovery.
 - Detects Physical Education (PE) resources from folders, filenames and HTML titles.
 - Always keeps NSFW filenames/paths out of indexEDU.html.
 - Uses only the Python standard library (Git is optional for --recent-source git).
@@ -46,11 +47,12 @@ import time
 from functools import lru_cache
 from dataclasses import dataclass, field
 from typing import Any
-from datetime import datetime
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Dict, Iterable, List, Sequence, Tuple
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
+import xml.etree.ElementTree as ET
 
 
 # ---------------------------------------------------------------------------
@@ -2216,6 +2218,7 @@ def render_page(
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="google-site-verification" content="SBtRtL4U9h1--pGC9ClZ9FYoPDZgBFoah6SZm6kX39g" />
 <title>{esc(title)}</title>
 <style>
 {INDEX_CSS}
@@ -2267,6 +2270,7 @@ def render_page(
 # Git dates, audit, and self-checks
 # ---------------------------------------------------------------------------
 
+@lru_cache(maxsize=4)
 def git_last_changed(root: Path) -> Dict[str, float]:
     """One Git invocation for last-committed dates; untracked files use mtime.
 
@@ -2276,7 +2280,7 @@ def git_last_changed(root: Path) -> Dict[str, float]:
     """
     try:
         proc = subprocess.run(
-            ["git", "log", "--no-renames", "--format=__INDEX_COMMIT__%ct", "--name-only", "--", "."],
+            ["git", "-c", "core.quotepath=false", "log", "--no-renames", "--format=__INDEX_COMMIT__%ct", "--name-only", "--", "."],
             cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=45, check=False,
         )
@@ -2457,6 +2461,148 @@ def print_audit(report: Dict[str, Any]) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Search engine discovery
+# ---------------------------------------------------------------------------
+
+DEFAULT_SITE_URL = "https://jwesters.github.io/website/"
+SITEMAP_NAMESPACE = "http://www.sitemaps.org/schemas/sitemap/0.9"
+
+
+def site_url(value: str) -> str:
+    """Normalize the published website base, including its project subdirectory."""
+    value = value.strip()
+    parsed = urlsplit(value)
+    if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+            or parsed.query or parsed.fragment or parsed.username or parsed.password
+            or any(ch.isspace() for ch in value)):
+        raise argparse.ArgumentTypeError("Use a full HTTP(S) site URL without credentials, a query or fragment.")
+    return value.rstrip("/") + "/"
+
+
+class RobotsMetaParser(HTMLParser):
+    """Detect explicit noindex directives in the HTML metadata."""
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.noindex = False
+        self.head_done = False
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, str | None]]) -> None:
+        if tag == "body":
+            self.head_done = True
+        if self.head_done or tag != "meta":
+            return
+        values = dict(attrs)
+        if (values.get("name") or "").casefold().strip() in {"robots", "googlebot"}:
+            directives = re.split(r"[,\s]+", (values.get("content") or "").casefold())
+            self.noindex = self.noindex or bool({"noindex", "none"}.intersection(directives))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "head":
+            self.head_done = True
+
+
+def explicitly_noindex(path: Path) -> bool:
+    if path.suffix.casefold() not in {".html", ".htm"}:
+        return False
+    parser = RobotsMetaParser()
+    try:
+        # Read a page's metadata only; many of these apps are large single HTML files.
+        with path.open("rb") as stream:
+            parser.feed(stream.read(512 * 1024).decode("utf-8-sig", errors="replace"))
+        return parser.noindex
+    except (OSError, ValueError):
+        return False
+
+
+def reliable_git_dates(root: Path) -> Dict[str, float]:
+    """Avoid assigning fresh checkout dates or shallow-boundary dates as lastmod."""
+    try:
+        shallow = subprocess.run(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            cwd=root, capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if shallow.returncode != 0 or shallow.stdout.strip() != "false":
+        return {}
+    return git_last_changed(root)
+
+
+def sitemap_page_url(base_url: str, rel_path: str) -> str:
+    # Canonicalize the actual homepage; keep nested app paths as linked by the index.
+    if rel_path == "index.html":
+        return base_url
+    return base_url + href_for(rel_path)
+
+
+def write_sitemap(
+    root: Path,
+    entries: Sequence[FileEntry],
+    generated_paths: Sequence[Path],
+    base_url: str,
+) -> int:
+    """List the same public, deduplicated pages as the index plus generated indexes."""
+    root = root.resolve()
+    dates = reliable_git_dates(root)
+    in_ci = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
+    urls: Dict[str, float | None] = {}
+
+    def add_page(path: Path, stamp: float | None = None, generated: bool = False) -> None:
+        try:
+            rel_path = path.absolute().relative_to(root).as_posix()
+            path.resolve().relative_to(root)
+        except ValueError:
+            return  # Never publish a URL for an output or symlink outside the site.
+        if (not path.is_file() or path.suffix.casefold() not in {".html", ".htm", ".pdf"}
+                or explicitly_noindex(path)):
+            return
+        # A real commit date is preferable; omit uncertain checkout dates in Actions.
+        modified = None if generated else dates.get(rel_path.casefold(), None if in_ci else stamp)
+        urls[sitemap_page_url(base_url, rel_path)] = modified
+
+    for entry in entries:
+        add_page(root / entry.rel_path, entry.mtime)
+
+    # The home page is normally excluded from the file scan, but belongs in the sitemap.
+    if (root / "index.html").is_file():
+        add_page(root / "index.html", generated=True)
+    for path in generated_paths:
+        add_page(path, generated=True)
+
+    ET.register_namespace("", SITEMAP_NAMESPACE)
+    urlset = ET.Element(f"{{{SITEMAP_NAMESPACE}}}urlset")
+    for loc, stamp in sorted(urls.items(), key=lambda item: (item[0] != base_url, item[0])):
+        element = ET.SubElement(urlset, f"{{{SITEMAP_NAMESPACE}}}url")
+        ET.SubElement(element, f"{{{SITEMAP_NAMESPACE}}}loc").text = loc
+        if stamp is not None:
+            ET.SubElement(element, f"{{{SITEMAP_NAMESPACE}}}lastmod").text = (
+                datetime.fromtimestamp(min(stamp, time.time()), tz=timezone.utc).date().isoformat()
+            )
+    if len(urls) > 50_000:
+        raise ValueError("A sitemap may contain at most 50,000 URLs; split this site into multiple sitemaps.")
+    ET.indent(urlset, space="  ")
+    ET.ElementTree(urlset).write(root / "sitemap.xml", encoding="utf-8", xml_declaration=True)
+    return len(urls)
+
+
+def ensure_robots_txt(root: Path, base_url: str) -> None:
+    """Create robots.txt or preserve its existing rules and add the sitemap directive."""
+    path = root / "robots.txt"
+    sitemap_url = base_url + "sitemap.xml"
+    directive = "Sitemap: " + sitemap_url
+    if not path.exists():
+        path.write_text("User-agent: *\nDisallow:\n\n" + directive + "\n", encoding="utf-8")
+        return
+    original = path.read_text(encoding="utf-8")
+    for line in original.splitlines():
+        match = re.match(r"^\s*sitemap\s*:\s*(.*?)\s*$", line.split("#", 1)[0], flags=re.IGNORECASE)
+        if match and match.group(1) == sitemap_url:
+            return
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(("" if not original or original.endswith("\n") else "\n") + directive + "\n")
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -2484,6 +2630,11 @@ def main() -> int:
     parser.add_argument("--recent-source", choices=("filesystem", "git"), default="filesystem",
                         help="Recent Changes timestamps: filesystem (default) or last Git commit per path.")
     parser.add_argument("--prefer-page-titles", action="store_true", help="Use short HTML <title> text for non-index pages where available.")
+
+    parser.add_argument("--site-url", type=site_url, default=DEFAULT_SITE_URL,
+                        help="Published website base URL used by sitemap.xml and robots.txt.")
+    parser.add_argument("--no-sitemap", action="store_true", help="Do not generate sitemap.xml or update robots.txt.")
+    parser.add_argument("--no-robots", action="store_true", help="Generate the sitemap without changing robots.txt.")
 
     args = parser.parse_args()
 
@@ -2545,6 +2696,7 @@ def main() -> int:
     out_path.write_text(html_text, encoding="utf-8")
     print(f"Wrote: {out_path}")
     print(f"Indexed: {len(entries)} files")
+    generated_paths = [out_path]
 
     if not args.no_edu_index:
         edu_entries = [entry for entry in entries if is_educational(entry)]
@@ -2559,6 +2711,17 @@ def main() -> int:
         edu_out_path.write_text(edu_html_text, encoding="utf-8")
         print(f"Wrote: {edu_out_path}")
         print(f"Indexed EDU: {len(edu_entries)} files")
+        generated_paths.append(edu_out_path)
+
+    if not args.no_sitemap:
+        sitemap_count = write_sitemap(root, entries, generated_paths, args.site_url)
+        print(f"Wrote: {root / 'sitemap.xml'} ({sitemap_count} URLs)")
+        if not args.no_robots:
+            ensure_robots_txt(root, args.site_url)
+            print(f"Ready: {root / 'robots.txt'}")
+            if urlsplit(args.site_url).path != "/":
+                print("Note: robots.txt must be hosted at the domain root for crawlers. "
+                      "Submit the project sitemap directly in Google Search Console.")
 
     if args.strict_audit and issues_found:
         return 2
