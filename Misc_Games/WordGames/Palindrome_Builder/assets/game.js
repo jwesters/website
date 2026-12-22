@@ -9,7 +9,7 @@ const hash=s=>{let h=2166136261;for(let c of s){h^=c.charCodeAt(0);h=Math.imul(h
 function seeded(s){let a=hash(s);return ()=>{a+=0x6D2B79F5;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296}}
 function shuffle(a,r=Math.random){a=a.slice();for(let i=a.length-1;i>0;i--){let j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
-let options={dark:false,sounds:true,music:false,fresh:false,...get('options',{})}, mode='practice',level=get('level','easy'), run=null, current=null, chosen=null, recordTab='local',lastUpload=get('pendingUpload',null),confirmAction=null,weekQueue=[],worker=null,workerLevel=null,freshPool={easy:[],medium:[],hard:[]},freshSeen=new Set(Object.values(PUZZLES).flat().map(x=>sig(x.s)));
+let options={dark:false,sounds:true,music:false,...get('options',{})}, mode='practice',level=get('level','easy'), run=null, current=null, chosen=null, recordTab='local',lastUpload=get('pendingUpload',null),confirmAction=null,weekQueue=[];
 if(!levels.includes(level))level='easy';
 let ac=null;
 const MUSIC_TRACKS=["01-glass-tide.mp3","02-distant-horizon.mp3","03-blue-hour.mp3"];
@@ -35,40 +35,23 @@ function music(){
 }
 document.addEventListener('pointerdown',()=>{if(options.music&&(!musicPlayer||musicPlayer.paused))music()});
 document.addEventListener('keydown',()=>{if(options.music&&(!musicPlayer||musicPlayer.paused))music()});
-function applySettings(){document.body.classList.toggle('dark',options.dark);for(const k of ['dark','sounds','music','fresh'])$(k).checked=!!options[k];save('options',options)}
-for(const k of ['dark','sounds','music','fresh'])$(k).addEventListener('change',()=>{options[k]=$(k).checked;applySettings();if(k==='music')music();if(k==='fresh'){if(options.fresh)startWorker();else stopWorker();setControls()}});
+function applySettings(){document.body.classList.toggle('dark',options.dark);for(const k of ['dark','sounds','music'])$(k).checked=!!options[k];save('options',options)}
+for(const k of ['dark','sounds','music'])$(k).addEventListener('change',()=>{options[k]=$(k).checked;applySettings();if(k==='music')music()});
+delete options.fresh;
 applySettings();
-let workerToken=0, workerError=false,bundlePromise=null;
-function stopWorker(){workerToken++;if(worker)worker.terminate();worker=null;workerLevel=null}
-function loadBundle(){
- if(window.PALINDROME_WORKER_SOURCE)return Promise.resolve(window.PALINDROME_WORKER_SOURCE);
- if(!bundlePromise)bundlePromise=new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='assets/generator-bundle.js';script.onload=()=>resolve(window.PALINDROME_WORKER_SOURCE);script.onerror=()=>{bundlePromise=null;reject(Error('Generator unavailable'))};document.head.appendChild(script)});
- return bundlePromise;
-}
-async function startWorker(){
- if(mode!=='practice'||!options.fresh){stopWorker();return}
- if(workerLevel===level)return;stopWorker();workerError=false;workerLevel=level;
- const token=workerToken,l=level;
- try{
-  if(location.protocol==='file:'){
-   const source=await loadBundle();if(token!==workerToken)return;
-   const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
-   try{worker=new Worker(url)}finally{URL.revokeObjectURL(url)}
-  }else worker=new Worker('assets/generate-worker.js');
-  worker.onmessage=e=>{if(token!==workerToken)return;let x=e.data;if(x.type!=='puzzle'||!pal(x.s))return;let n=tileWords(x.s).length;if((l==='easy'&&n>=3&&n<=4)||(l==='medium'&&n>=5&&n<=7)||(l==='hard'&&n>=8&&n<=12)){let k=sig(x.s);if(!freshSeen.has(k)&&freshPool[l].length<60){freshSeen.add(k);freshPool[l].push({s:x.s,origin:'live'})}}};
-  worker.onerror=()=>{if(token===workerToken){workerError=true;stopWorker();setControls()}};
-  worker.postMessage({level:l})
- }catch{if(token===workerToken){workerError=true;stopWorker();setControls()}}
-}
 function setControls(){document.querySelectorAll('[data-mode]').forEach(b=>{b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',String(b.dataset.mode===mode))});document.querySelectorAll('[data-level]').forEach(b=>{b.classList.toggle('active',b.dataset.level===level);b.setAttribute('aria-pressed',String(b.dataset.level===level))});$('newRun').textContent=mode==='daily'?'Daily puzzle':'New game';$('timeLabel').textContent=mode==='timed'?'Time left':'Time';$('solvedLabel').textContent=mode==='daily'?'Solved':'Solved';$('finishRun').hidden=mode==='daily'}
 function records(){return get('records',[])}
 function bestScore(m=mode,l=level){return Math.max(0,...records().filter(x=>x.mode===m&&x.level===l&&(m!=='daily'||x.day===TODAY())).map(x=>x.score))}
 function addRecord(){if(!run||run.recorded||!run.score||!run.solved)return;run.recorded=true;let v={id:run.id,mode,level,day:run.day,score:run.score,solved:run.solved,seconds:mode==='timed'?Math.min(DUR,Math.floor((Date.now()-run.started)/1000)):Math.max(0,Math.floor((Date.now()-run.started)/1000)),date:new Date().toISOString()};let r=records().filter(x=>x.id!==v.id);r.push(v);save('records',r.sort((a,b)=>b.score-a.score).slice(0,240));lastUpload=v;save('pendingUpload',v);updateStats()}
 function dailyKey(day=TODAY(),l=level){return 'daily.'+day+'.'+l}
 function persist(){if(mode==='daily'&&run&&current)save(dailyKey(run.day,level),{run,current})}
-const dailyOrders=Object.fromEntries(levels.map(l=>[l,shuffle(DAILY_POOLS[l],seeded('daily-v1.1:'+l))]));
+const dailyOrders=Object.fromEntries(levels.map(l=>[l,DAILY_POOLS[l]]));
 function dailyPuzzle(day,l){const order=dailyOrders[l],dayIndex=Math.floor(Date.parse(day+'T00:00:00Z')/86400000);return PUZZLES[l][order[((dayIndex%order.length)+order.length)%order.length]]}
-function nextPuzzle(){if(mode==='daily')return dailyPuzzle(run.day,level);if(!weekQueue.length)weekQueue=shuffle(PUZZLES[level]);if(mode==='practice'&&options.fresh&&freshPool[level].length&&run.round%3===0)return freshPool[level].shift();return weekQueue.pop()}
+function interleaved(list){
+ const groups=new Map();for(const x of shuffle(list)){const k=x.family||x.s;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x)}
+ const result=[];let prior=null;while(groups.size){let keys=shuffle([...groups.keys()]);if(keys.length>1&&keys[0]===prior)keys.push(keys.shift());for(const k of keys){const group=groups.get(k);result.push(group.pop());prior=k;if(!group.length)groups.delete(k)}}return result.reverse()
+}
+function nextPuzzle(){if(mode==='daily')return dailyPuzzle(run.day,level);if(!weekQueue.length)weekQueue=interleaved(PUZZLES[level]);return weekQueue.pop()}
 function newPuzzle(){
  current={puzzle:nextPuzzle(),slots:[],bank:[],locked:[],hints:0,wrong:0,started:Date.now(),state:'playing',points:0,alternative:false,attempt:''};run.round++;let w=tileWords(current.puzzle.s);
  current.words=w.map((word,i)=>({id:i,word:/^i(?:'|$)/i.test(word)?'I'+word.slice(1).toLowerCase():word.toLowerCase()}));current.slots=w.map(()=>null);current.bank=shuffle(w.map((_,i)=>i),mode==='daily'?seeded(run.day+':'+level+':tiles'):Math.random);
@@ -79,9 +62,11 @@ function newPuzzle(){
  chosen=null;persist();render();setMessage('Tap or drag the words into order.')
 }
 function start(m=mode,l=level){
- stopWorker();mode=m;level=l;save('level',level);weekQueue=[];chosen=null;setControls();
- if(mode==='daily'){let saved=get(dailyKey(),null);if(saved&&saved.run&&saved.current){run=saved.run;current=saved.current;render();return}}
- const now=Date.now();run={id:(crypto.randomUUID?crypto.randomUUID():String(now)+'-'+Math.random().toString(36).slice(2)),started:now,day:TODAY(),round:0,solved:0,score:0,ended:false,recorded:false};newPuzzle();startWorker()
+ mode=m;level=l;save('level',level);weekQueue=[];chosen=null;setControls();
+ if(mode==='daily'){let saved=get(dailyKey(),null);if(saved&&saved.run&&saved.current){run=saved.run;current=saved.current;
+ if(run.ended||current.state!=='playing'||current.puzzle.s===dailyPuzzle(run.day,level).s){render();return}
+ run.round=0;newPuzzle();current.started=run.started;persist();return}}
+ const now=Date.now();run={id:(crypto.randomUUID?crypto.randomUUID():String(now)+'-'+Math.random().toString(36).slice(2)),started:now,day:TODAY(),round:0,solved:0,score:0,ended:false,recorded:false};newPuzzle()
 }
 function active(){return current&&current.state==='playing'&&!run.ended}
 function canChange(){if(!run||run.ended||mode==='daily')return false;return current&&(current.slots.some(x=>x!==null)||run.solved>0||mode==='timed'||current.wrong||current.hints)}
@@ -142,7 +127,7 @@ function complete(solved){
 }
 $('check').onclick=()=>{if(!active()||current.slots.includes(null))return;let s=currentString();if(pal(s)){current.attempt=s[0].toUpperCase()+s.slice(1)+'.';current.alternative=normalize(s)!==normalize(current.puzzle.s)||sig(s)!==sig(current.puzzle.s)||tileWords(s).map(w=>w.toLowerCase()).join('|')!==tileWords(current.puzzle.s).map(w=>w.toLowerCase()).join('|');complete(true)}else{current.wrong++;persist();sound('wrong');setMessage('Not quite a palindrome. Try again! −15 points.','error');$('answer').classList.remove('shake');void $('answer').offsetWidth;$('answer').classList.add('shake')}};
 $('skip').onclick=()=>{if(!active())return;if(mode==='daily')ask('Skip today’s puzzle?','This uses your daily attempt. You can play a different difficulty.',()=>complete(false));else complete(false)};
-function endRun(){if(!run||run.ended)return;run.ended=true;run.finalElapsed=Math.max(0,Math.floor((Date.now()-run.started)/1000));addRecord();stopWorker();render()}
+function endRun(){if(!run||run.ended)return;run.ended=true;run.finalElapsed=Math.max(0,Math.floor((Date.now()-run.started)/1000));addRecord();render()}
 $('finishRun').onclick=$('endFromResult').onclick=()=>{if(mode!=='daily'&&!run.ended)ask('End your run?','Your score will be saved.',endRun)};
 $('next').onclick=()=>{if(mode==='daily')return;if(run.ended)start();else newPuzzle()};
 setInterval(()=>{if(!run)return;if(mode==='timed'&&!run.ended&&Date.now()-run.started>=DUR*1000){endRun();return}updateStats()},200);

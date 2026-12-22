@@ -1,4 +1,4 @@
-PALINDROME BUILDER 1.1
+PALINDROME BUILDER 1.2
 =====================
 Extract the ZIP and open Palindrome Builder/index.html. Keep the assets folder beside it. The optional Firebase rules snippet is outside the game folder.
 You can also publish the same files to GitHub Pages. The main game, checked
@@ -13,18 +13,18 @@ GAMEPLAY
   palindrome after ignoring spaces, case and punctuation. Digits count.
 - Hints reveal and lock one correct position. Duplicate words are tracked as
   distinct tile instances.
-- Easy: 3–4 words (800 puzzles); Medium: 5–7 words (2,300 puzzles);
-  Hard: 8 or more words (2,500 puzzles).
+- Easy: 3–4 words (76 puzzles); Medium: 5–7 words (577 puzzles);
+  Hard: 8 or more words (397 puzzles).
 - Practice: unlimited play; puzzles are shuffled without repeats within each
-  pass through the verified bank. New live discoveries can optionally appear
-  in Practice from the Palindrome Lab v5 engine (experimental setting).
+  pass through the reviewed bank, with sentence patterns interleaved.
 - Timed: 180 seconds, as many puzzles as possible; the timer continues while
   a settings/help dialog is open. Score is recorded when the run ends.
 - Daily: one puzzle per difficulty per UTC day, shared by all users running
   this version; a started daily puzzle, hints and progress survive reloads.
-  Each difficulty has a separate fixed 400-day rotation with no repeats within
-  any 400 consecutive UTC days. The timer continues while away. Skip uses
-  the attempt. Saved daily progress from version 1 is retained.
+  Separate fixed rotations contain 76 Easy, 400 Medium and 397 Hard puzzles,
+  for 873 daily puzzles overall. The timer continues while away. Skip uses
+  the attempt. Completed daily attempts are retained; an unfinished daily
+  puzzle from an earlier release is replaced if it is no longer scheduled.
 - Score for a correct puzzle: max(10, 100 + 25*words + max(0,100-2*seconds)
   - 50*hints - 15*incorrect checks). Skips add zero. Time is measured from the
   start of each puzzle.
@@ -33,21 +33,21 @@ GAMEPLAY
   browser data resets them.
 
 PUZZLES & GENERATION
-The 5,600 starting puzzles include the original reviewed puzzles, results from
-Palindrome Lab v5, and verified grammatical question/answer and location
-templates. Every tile multiset is unique across all difficulty levels and every
-answer was independently verified with the game's own normalization. The
-daily pool is a higher-ranked subset of 400 entries per difficulty (1,200
-total). A number of puzzles share grammatical constructions or names; some
-generated sentences remain playful, poetic, or unusual. Exact letter symmetry
-is guaranteed; each sentence has not been individually human-reviewed for
-naturalness. The optional fresh-generation setting runs the familiar-word
-version of the v5 search in a background worker and uses stricter quality
-thresholds; it is experimental and cannot guarantee grammar. The verified
-bank is used for daily and timed modes for consistent play. Practice can
-continue with the bank if a browser prevents background worker use. The
-bundled standalone worker supports browsers that allow Blob workers on local
-file pages. No internet access is required for the generator.
+The 1,050 puzzles are selected for readability and meaning. This is deliberately
+a smaller bank than 1.1: exact symmetry alone did not ensure meaningful English.
+The audit consisted of three checks:
+1. Direct sentences were individually screened for recognizable meaning.
+2. Generated question/answer sentences use explicitly reviewed verb phrases,
+   genuine names or family terms, and the grammatical Did + subject + verb
+   construction. Some names and constructions repeat, and a few classic
+   palindromes are playful. Templates were reviewed, not every name substitution
+   individually by a human copy editor.
+3. All answers, tile multisets, difficulty assignments, and daily rotations
+   were validated programmatically using the game's actual normalization.
+The unrestricted live-generation option was removed. All modes draw only
+from this reviewed bank. The previous 5,000-puzzle goal was not retained in
+order to eliminate awkward or incoherent filler. Medium and Hard each have
+more than one year of nonrepeating daily puzzles; Easy has a shorter rotation.
 
 ONLINE LEADERBOARDS (OPTIONAL)
 Global scores are not configured by default, so the game is ready to play
@@ -74,7 +74,7 @@ admin credentials into this public web app.
 
 ATTRIBUTION
 Built from the user's Palindrome Lab v5 engine with a separate game interface
-and familiar-vocabulary search mode. See LICENSE-SCOWL.txt for dictionary
+and a revised, closed puzzle bank. See LICENSE-SCOWL.txt for prior dictionary
 provenance and license notices. The original sound synthesis and visual design
 use no third-party image or audio assets.
 
