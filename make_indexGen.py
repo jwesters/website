@@ -306,6 +306,92 @@ CUSTOM_ICONS = {'BillboardNumberOne.html': '🎵',
 
 CUSTOM_ICONS_CASEFOLD = {name.casefold(): symbol for name, symbol in CUSTOM_ICONS.items()}
 
+# Reviewed app icons. These match normalized app names, regardless of whether
+# the app uses a single HTML file or an index.html inside a dedicated folder.
+# Spaces, underscores, hyphens, CamelCase, and conventional version suffixes
+# are supported. Add a path-specific "icon" to EMBEDDED_CATALOG_DATA["apps"]
+# when two different apps have the same name and require different icons.
+APP_NAME_ICONS = {
+    # Dice / arcade / strategy games.
+    "Piggy": "🎲",
+    "Piggy Dice": "🎲",
+    "Piggy Dice Game": "🎲",
+    "Farkle": "🎲",
+    "Farkle Dice": "🎲",
+    "Farkle Dice Game": "🎲",
+    "Bomb Blitz": "💣",
+    "BoxBall": "🟦",
+    "Tank Battle Reloaded": "💥",
+    "Pocket Mayor": "🏙️",
+    "Fairway Classic": "⛳",
+    "Klotski": "🧩",
+    "Klotski Sliding Blocks": "🧩",
+    "One Peg Left": "🔴",
+    "Neon Tower": "⚡",
+    "Dinosaur Dodge": "🦖",
+    "Airplane Race": "✈️",
+    "Airplane Race Game": "✈️",
+    "Juggling": "🤹",
+    "Juggling Game": "🤹",
+    "Match 3": "💎",
+    "Brick Breaker Rotate": "🧱",
+    "Kiwi Down Under": "🥝",
+    "Summit Sprint": "🏔️",
+    "Red Light Green Light": "🚦",
+    "Shell Ya": "🐚",
+    "POP A THON": "🎈",
+    "Speed Tiles": "⚡",
+    "Connect 4": "🔴",
+    "Connect 4 Game": "🔴",
+    "Connect 4 Multiplayer": "🔴",
+    "Connect Four": "🔴",
+    "Connect Four Game": "🔴",
+    "Connect Four Multiplayer": "🔴",
+    "Cliff Dive": "🌊",
+    # Teaching apps and utilities.
+    "Number Line Explorer": "📏",
+    "Palindrome Lab": "🔁",
+    "Bill Nye the Science Guy": "🔬",
+    "Bill Nye the Science Guy Video Assignment Creator": "🔬",
+    "Bill Nye Video Assignment Creator": "🔬",
+    "The Magic School Bus": "🚌",
+    "The Magic School Bus Video Assignment Creator": "🚌",
+    "Magic School Bus Video Assignment Creator": "🚌",
+    "The Magic School Assignment Creator": "🚌",
+    "Magic School Assignment Creator": "🚌",
+    "Spinning Wheel": "🎡",
+    "Periodic Element Explorer": "⚛️",
+    "Periodic Compound Builder": "🧪",
+    "Fraction Archery": "🏹",
+    "Fraction Archery Rational Numbers": "🏹",
+    "Alberta Curriculum I Can Statements": "📋",
+    "Alberta I Can Statements": "📋",
+    "WordPrefect": "📝",
+    "WordPrefect 6.x": "📝",
+    "WordPrefect 6.x Web": "📝",
+    "ArcadeWeaver Studio": "🎮",
+    "ArcadeWeaver Studio Offline Game Creator": "🎮",
+    # Newer apps (only affect them if they are found during a scan).
+    "Timber Tower": "🪵",
+    "Twin Stack": "🧱",
+    "Cash Please": "💵",
+    "Tournament Creator": "🏆",
+    "Noise Meter": "🔊",
+    "Double Cross": "🧩",
+    "Palindrome Builder": "🔤",
+    "Street Trader": "💰",
+    "Domino Simulator": "🁣",
+    "Domino Sandbox": "🁣",
+}
+
+# App-name category overrides are deliberately narrow, so a dice game is
+# categorized correctly even if it lives in a general arcade or card folder.
+APP_NAME_CATEGORIES = {
+    name: ("Strategy, Board & Logic Games", "Classic Board & Dice Games")
+    for name in ("Piggy", "Piggy Dice", "Piggy Dice Game",
+                 "Farkle", "Farkle Dice", "Farkle Dice Game")
+}
+
 # Keyword rules. Longest keyword match wins.
 ICON_RULES = [('canadian', '🇨🇦'),
  ('canada', '🇨🇦'),
@@ -698,6 +784,8 @@ EXACT_APP_CATEGORIES: Dict[str, Tuple[str, str]] = {
     "snakes_and_ladders.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
     "snakesandladders.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
     "yahtzee.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
+    "piggy.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
+    "farkle.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
     "checkers_game.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
     "retro_mahjongg.html": ("Strategy, Board & Logic Games", "Logic & Number Puzzles"),
     "jigsaw_puzzle.html": ("Strategy, Board & Logic Games", "Logic & Number Puzzles"),
@@ -1241,6 +1329,85 @@ def _keyword_matches_cached(text: str, keyword: str, broad_keywords: Tuple[str, 
 
 
 @lru_cache(maxsize=None)
+def app_name_key(text: str) -> str:
+    """Compact, case-insensitive identity key; punctuation is immaterial."""
+    return re.sub(r"[^a-z0-9]+", "", text.casefold())
+
+
+GENERIC_APP_NAMES = {"index", "home", "main", "app", "game", "untitled",
+                     "untitleddocument", "welcome", "start", "default"}
+
+
+@lru_cache(maxsize=None)
+def app_name_keys(text: str) -> Tuple[str, ...]:
+    """Match a full app name, a versionless name, or a title before a subtitle.
+
+    These are exact compact-name matches, not substring matches. A game
+    titled "Piggy Bank Calculator" must not become a dice game.
+    """
+    text = re.sub(r"\.html?$", "", text.strip(), flags=re.IGNORECASE)
+    candidates = [text]
+    split = re.split(r"\s*(?:[:—–|·]|\s+-\s+)\s*", text, maxsplit=1)
+    if len(split) > 1:
+        candidates.append(split[0])
+    keys = []
+    for candidate in candidates:
+        versionless = re.sub(
+            r"(?i)(?:[\s_-]+(?:v(?:ersion)?[\s_-]*)?\d+(?:[._]\d+)+|"
+            r"[\s_-]+v(?:ersion)?[\s_-]*\d+|(?<=[a-z])v\d+(?:[._]\d+)+)$",
+            "", candidate.strip(),
+        )
+        for name in (candidate.strip(), versionless):
+            key = app_name_key(name)
+            if key and key not in GENERIC_APP_NAMES:
+                keys.append(key)
+                # Some files add "Game" to a familiar app name.
+                if key.endswith("game") and len(key) > 4:
+                    keys.append(key[:-4])
+    return tuple(dict.fromkeys(keys))
+
+
+APP_ICON_KEYS = {app_name_key(name): icon for name, icon in APP_NAME_ICONS.items()}
+APP_CATEGORY_KEYS = {app_name_key(name): cat for name, cat in APP_NAME_CATEGORIES.items()}
+# Broad section folders are not app names. Only the immediate parent of a
+# generic entrypoint may be used, and not if it is a known category folder.
+GENERIC_PARENT_KEYS = {
+    app_name_key(prefix.rstrip("/").split("/")[-1])
+    for prefix, _, _ in FOLDER_CATEGORY_PREFIXES
+} | {"assets", "src", "pages", "public", "html", "dist", "build", "docs",
+     "miscgames", "games", "dicegames", "apps", "website"}
+
+
+@lru_cache(maxsize=None)
+def app_identity_sources(rel_path: str, page_title: str = "",
+                         display_title: str = "") -> Tuple[str, ...]:
+    path = Path(normalize_path(rel_path))
+    filename = path.stem
+    generic_entry = app_name_key(filename) in GENERIC_APP_NAMES
+    parent = path.parent.name
+    sources = [] if generic_entry else [filename]
+    sources.extend(t for t in (display_title, page_title) if t.strip())
+    if generic_entry and parent and (
+        app_name_key(parent) not in GENERIC_PARENT_KEYS or
+        any(key in APP_ICON_KEYS or key in APP_CATEGORY_KEYS for key in app_name_keys(parent))
+    ):
+        sources.append(parent)
+    # Never infer a home icon or match "game" from a generic entrypoint.
+    return tuple(dict.fromkeys(
+        t.strip() for t in sources if app_name_key(t) not in GENERIC_APP_NAMES
+    ))
+
+
+def app_name_override(rel_path: str, page_title: str, display_title: str,
+                      overrides: Dict[str, Any]) -> Any:
+    for source in app_identity_sources(rel_path, page_title, display_title):
+        for key in app_name_keys(source):
+            if key in overrides:
+                return overrides[key]
+    return None
+
+
+@lru_cache(maxsize=None)
 def has_canada_term(text: str) -> bool:
     """Return True for Canada/Canadian terms in filenames or folder paths."""
     normalized = normalize_for_keyword_match(text)
@@ -1392,6 +1559,11 @@ def should_include_file(
 def icon_for(name: str, is_dir: bool) -> str:
     base = Path(name).name
 
+    if is_dir:
+        reviewed = next((APP_ICON_KEYS[key] for key in app_name_keys(base)
+                         if key in APP_ICON_KEYS), None)
+        if reviewed:
+            return safe_icon(reviewed)
     if has_canada_term(name):
         return safe_icon("🇨🇦")
     if has_yahtzee_term(name):
@@ -1410,48 +1582,61 @@ def icon_for(name: str, is_dir: bool) -> str:
 
 
 @lru_cache(maxsize=None)
-def icon_for_file(rel_path: str, category: str, subcategory: str) -> str:
-    """Return a file icon without letting folder names mislabel the file.
+def icon_for_file(rel_path: str, category: str, subcategory: str,
+                  page_title: str = "", display_title: str = "") -> str:
+    """Resolve a meaningful app icon, including folder-based index pages.
 
-    Exact filename overrides and filename keywords still work, but broad folder
-    words are ignored for files. If nothing in the filename is clear, fall back
-    to the already-decided subcategory/category. This is what keeps an ELA file
-    inside a Science or Social folder from displaying a Science/Social icon.
+    The scanner handles explicit catalog icons first. Then use a manual
+    filename or app-name override, the existing category-specific rules,
+    informative title/filename/parent keywords, and category fallbacks.
     """
-    base = Path(rel_path).name
-
-    if has_canada_term(rel_path):
-        return safe_icon("🇨🇦")
-    if has_yahtzee_term(rel_path):
-        return safe_icon("🎲")
-
+    base = Path(normalize_path(rel_path)).name
+    # A reviewed filename rule supersedes a conflicting older filename
+    # mapping; other exact filename overrides retain priority over titles.
+    reviewed_file = next((APP_ICON_KEYS[key] for key in app_name_keys(base)
+                          if key in APP_ICON_KEYS), None)
+    if reviewed_file:
+        return safe_icon(reviewed_file)
     if base.casefold() in CUSTOM_ICONS_CASEFOLD:
         return safe_icon(CUSTOM_ICONS_CASEFOLD[base.casefold()])
+    reviewed = app_name_override(rel_path, page_title, display_title, APP_ICON_KEYS)
+    if reviewed:
+        return safe_icon(reviewed)
+
+    sources = app_identity_sources(rel_path, page_title, display_title)
+    # Only app-specific names may trigger these special icons, not broad
+    # ancestor folders that happen to mention Canada or Yahtzee.
+    if any(has_canada_term(t) for t in sources):
+        return safe_icon("🇨🇦")
+    if any(has_yahtzee_term(t) for t in sources):
+        return safe_icon("🎲")
 
     if category == "Physical Education (PE)":
         for pattern, icon in ((r"\bbasketball\b", "🏀"), (r"\bvolleyball\b", "🏐"),
-                              (r"\bbadminton\b", "🏸"), (r"\b(?:soccer|football)\b", "⚽"),
+                              (r"\bbadminton\b", "🏸"),
+                              (r"\b(?:soccer|football)\b", "⚽"),
                               (r"\b(?:track and field|track field|athletics)\b", "🏃")):
-            if re.search(pattern, pe_normalize(base)):
+            if any(re.search(pattern, pe_normalize(t)) for t in sources):
                 return safe_icon(icon)
         return safe_icon(SUBCATEGORY_ICONS.get(subcategory, CATEGORY_ICONS[category]))
 
-    full_low = normalize_path(rel_path).casefold()
     if category == "Card & Table Games":
         return safe_icon("🎰" if subcategory == "Casino Games" else "🃏")
-    if any(token in full_low for token in ("cardgames", "card_games", "card-games", "solitaire")):
-        return safe_icon("🃏")
 
-    low = base.casefold()
-    matches = [(key, icon) for key, icon in ICON_RULES if keyword_matches(low, key, broad_keywords=BROAD_ICON_KEYWORDS)]
+    # Specific keywords outrank generic ones and generic index/home/game
+    # labels never determine an icon. Keep the historical longest-match rule.
+    matches = [
+        (key, icon) for key, icon in ICON_RULES
+        if key not in {"index", "game", "play"}
+        and any(keyword_matches(t, key, broad_keywords=BROAD_ICON_KEYWORDS) for t in sources)
+    ]
     if matches:
         matches.sort(key=lambda item: len(item[0]), reverse=True)
         return safe_icon(matches[0][1])
 
-    if subcategory in SUBCATEGORY_ICONS:
-        return safe_icon(SUBCATEGORY_ICONS[subcategory])
-
-    return safe_icon(CATEGORY_ICONS.get(category, DEFAULT_FILE_ICON))
+    return safe_icon(SUBCATEGORY_ICONS.get(
+        subcategory, CATEGORY_ICONS.get(category, DEFAULT_FILE_ICON)
+    ))
 
 
 # ---------------------------------------------------------------------------
@@ -1661,6 +1846,7 @@ SUBCATEGORY_SEARCH_TAGS = {
     "Creative Writing & Prompts": ("writing", "creative writing", "prompts"),
     "Vocabulary & Spelling": ("spelling", "vocabulary"),
     "Casino Games": ("casino", "table game"),
+    "Classic Board & Dice Games": ("board game", "dice game", "table game"),
     "Sports Games": ("sports", "game"),
     "PE Lessons & Resources": ("PE", "physical education", "phys ed", "gym", "lesson plans"),
     "PE Assessments & Worksheets": ("PE", "physical education", "gym", "assessment", "worksheet", "rubric"),
@@ -1758,7 +1944,8 @@ def classify_pe(rel_path: str, page_title: str = "") -> Tuple[str, str] | None:
     return PE_CATEGORY, subcategory
 
 
-def classify_with_source(rel_path: str, catalog: Catalog, page_title: str = "") -> Tuple[str, str, str]:
+def classify_with_source(rel_path: str, catalog: Catalog, page_title: str = "",
+                         display_title: str = "") -> Tuple[str, str, str]:
     rel = normalize_path(rel_path).casefold()
     filename = Path(rel).name
     folder_meta, file_meta, path_meta = catalog_parts(rel, catalog)
@@ -1770,9 +1957,14 @@ def classify_with_source(rel_path: str, catalog: Catalog, page_title: str = "") 
         return file_meta["category"], file_meta["subcategory"], "catalog-filename"
     if filename in EXACT_APP_CATEGORIES:
         return (*EXACT_APP_CATEGORIES[filename], "built-in-filename")
+    reviewed_category = app_name_override(
+        rel_path, page_title, display_title, APP_CATEGORY_KEYS
+    )
+    if reviewed_category:
+        return (*reviewed_category, "app-name-override")
     # Explicit file overrides retain priority, but PE resources can live in
     # broad teacher, subject, generator or miscellaneous folders.
-    pe = classify_pe(rel_path, page_title)
+    pe = classify_pe(rel_path, " ".join(filter(None, (display_title, page_title))))
     if pe:
         return (*pe, "physical-education")
     if "category" in folder_meta:
@@ -1904,7 +2096,9 @@ def scan_files(
         # Inspect HTML titles even when filename-based display titles are used.
         # The title reader is bounded to 512 KiB; PDFs and other formats use paths.
         page_title = html_page_title(path) if path.suffix.casefold() in {".html", ".htm"} else ""
-        category, subcategory, method = classify_with_source(rel, catalog, " ".join(filter(None, (meta.get("title", ""), page_title))))
+        category, subcategory, method = classify_with_source(
+            rel, catalog, page_title, meta.get("title", "")
+        )
         suggested_title = (page_title or display_name(path.parent.name)) if path.name.casefold() == "index.html" else title_for_path(path)
         # A short HTML title is preferable to the filename only when explicitly requested.
         if prefer_page_titles and page_title and len(page_title) <= 75 and "\n" not in page_title:
@@ -1918,7 +2112,9 @@ def scan_files(
                 title=title,
                 category=category,
                 subcategory=subcategory,
-                icon=meta.get("icon", icon_for_file(rel, category, subcategory)),
+                icon=meta.get("icon") or icon_for_file(
+                    rel, category, subcategory, page_title, meta.get("title", "")
+                ),
                 mtime=stamp,
                 tags=tags_for(rel, subcategory, meta),
                 classification_source=method,
