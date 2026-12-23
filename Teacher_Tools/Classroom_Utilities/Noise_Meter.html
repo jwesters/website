@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Noise Meter</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1018;--surface:#141c28;--surface2:#1b2533;--edge:#2b3745;--text:#f3f7fb;--muted:#a6b6c6;--green:#48dca0;--yellow:#f9cd58;--red:#fa777b;--accent:#65c6ef;--state:#879cac;--stateRGB:135,156,172;--radius:24px;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:var(--text);background:var(--bg)}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;min-height:100vh;min-height:100dvh}button,input,select{font:inherit}button,select,input[type=range],input[type=checkbox]{cursor:pointer}button,select{border:1px solid var(--edge);border-radius:12px;background:var(--surface2);color:var(--text);height:43px;padding:0 14px;font-weight:650}button:hover,select:hover{background:#263647;border-color:#496277}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:3px}button:disabled{opacity:.45;cursor:not-allowed}button.primary{background:var(--accent);border-color:var(--accent);color:#071820}button.primary:hover{background:#9addfa}button.ghost{background:transparent}button.small{height:36px;font-size:.82rem;padding:0 12px}button.icon{display:inline-flex;align-items:center;justify-content:center;gap:8px}button.icon .symbol{font-size:1.18rem;line-height:1}button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:#193242}
+.app{max-width:1550px;margin:auto;min-height:100vh;min-height:100dvh;padding:clamp(14px,2.8vw,38px);display:flex;flex-direction:column;gap:20px}
+header{display:flex;justify-content:space-between;align-items:center;gap:18px}.brand{display:flex;align-items:center;gap:13px;white-space:nowrap}.brand-icon{width:43px;height:43px;border-radius:14px;background:#1b3441;display:flex;gap:4px;align-items:center;justify-content:center}.brand-icon i{width:4px;border-radius:4px;background:#8ed8f0}.brand-icon i:nth-child(1),.brand-icon i:nth-child(5){height:11px}.brand-icon i:nth-child(2),.brand-icon i:nth-child(4){height:23px}.brand-icon i:nth-child(3){height:32px}h1{font-size:clamp(1.4rem,2.5vw,1.9rem);letter-spacing:-.045em;margin:0;font-weight:760}.header-actions{display:flex;gap:8px;align-items:center}.mic-button{min-width:152px}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}.mode-group{display:flex;align-items:center;gap:9px}.field-label{color:var(--muted);font-size:.83rem;font-weight:650}.segmented{display:flex;gap:3px;border:1px solid var(--edge);background:var(--surface);border-radius:13px;padding:4px}.segmented button{height:35px;font-size:.82rem;border:1px solid transparent;background:transparent;color:var(--muted);padding:0 13px;border-radius:9px}.segmented button[aria-pressed=true]{color:var(--text);background:#2b3b4c;border-color:#3c5167}.segmented button:hover{color:var(--text)}
+.board{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;flex:1;min-height:0}.stage,.panel{border:1px solid var(--edge);background:var(--surface);border-radius:var(--radius);min-width:0}
+.stage{position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:16px;padding:clamp(22px,3.3vw,44px);min-height:430px;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at 50% 36%,rgba(var(--stateRGB),.075),transparent 70%),var(--surface);transition:background .25s,border-color .3s}
+.stage[data-state=green]{--state:var(--green);--stateRGB:72,220,160}.stage[data-state=yellow]{--state:var(--yellow);--stateRGB:249,205,88}.stage[data-state=red]{--state:var(--red);--stateRGB:250,119,123}.stage[data-state=idle]{--state:#b3c1cf;--stateRGB:179,193,207}
+.stage-top{display:flex;justify-content:space-between;gap:12px;align-items:center}.activity{font-size:1rem;font-weight:700;letter-spacing:-.02em}.live{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.82rem;font-weight:600;white-space:nowrap}.live-dot{width:9px;height:9px;border-radius:50%;background:#718092}.live.active .live-dot{background:var(--green);box-shadow:0 0 0 4px #48dca018}
+.focus{flex:1;display:flex;align-items:center;justify-content:center;gap:clamp(34px,6vw,92px);padding:12px 0}
+.status{text-align:center;min-width:0;flex:0 1 420px}.status-heading{font-size:clamp(2.35rem,5.9vw,5.9rem);line-height:1.02;font-weight:840;letter-spacing:-.07em;color:var(--state);margin:0;overflow-wrap:anywhere}.status-sub{min-height:1.4em;font-size:clamp(.92rem,1.55vw,1.18rem);color:var(--muted);margin:13px auto 0;max-width:460px;line-height:1.45}.readout{margin-top:clamp(20px,4vh,44px);font-size:clamp(3.3rem,7.2vw,7rem);font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.055em;font-weight:750;white-space:nowrap}.readout small{font-size:.29em;font-weight:650;color:var(--muted);letter-spacing:-.01em}.estimate{color:var(--muted);font-size:.85rem;margin-top:6px}.traffic{display:flex;flex-direction:column;gap:clamp(12px,2.2vh,26px);padding:clamp(13px,2vw,25px);border-radius:clamp(25px,4vw,45px);border:1px solid #344352;background:#0a1019;box-shadow:inset 0 2px 9px #0007,0 20px 40px #0002;flex:none}.lamp{width:clamp(70px,10vh,138px);aspect-ratio:1;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;color:var(--lamp);background:color-mix(in srgb,var(--lamp) 11%,#0a1019);opacity:.48;transition:opacity .25s,background .25s,box-shadow .25s}.lamp.green{--lamp:var(--green)}.lamp.yellow{--lamp:var(--yellow)}.lamp.red{--lamp:var(--red)}.lamp.on{opacity:1;background:var(--lamp);box-shadow:0 0 32px color-mix(in srgb,var(--lamp) 42%,transparent),inset 0 0 0 7px #ffffff24;color:#12251c}.lamp span{font-size:clamp(1.4rem,3vh,2.7rem);font-weight:900;opacity:0}.lamp.on span{opacity:1}
+.gauge{width:min(100%,500px);position:relative;display:none;padding:0 0 9px;flex:none}.dial{width:100%;aspect-ratio:2/1;position:relative;overflow:hidden}.dial-face{width:100%;aspect-ratio:1;border-radius:50%;position:absolute;top:0;background:conic-gradient(from 270deg,var(--green) 0deg var(--angleOne),var(--yellow) var(--angleOne) var(--angleTwo),var(--red) var(--angleTwo) 180deg,transparent 180deg 360deg)}.dial-cutout{width:76%;height:auto;aspect-ratio:1;position:absolute;top:12%;left:12%;border-radius:50%;background:var(--surface)}.needle{width:47%;height:5px;background:#e5edf5;position:absolute;left:3%;bottom:0;transform-origin:right center;transform:rotate(var(--needleAngle,0deg));border-radius:4px;transition:transform .16s ease}.stage[data-state=idle] .needle{opacity:.3}.hub{width:18px;height:18px;position:absolute;bottom:-9px;left:calc(50% - 9px);background:#f3f7fb;border:3px solid #53677d;border-radius:50%}.dial-labels{display:flex;justify-content:space-between;font-size:.77rem;color:var(--muted);margin-top:9px}
+.stage[data-view=gauge] .focus{flex-direction:column;gap:10px;justify-content:center}.stage[data-view=gauge] .traffic{display:none}.stage[data-view=gauge] .gauge{display:block;width:min(58%,370px)}.stage[data-view=gauge] .status{flex:0 1 auto}.stage[data-view=gauge] .status-heading{font-size:clamp(2rem,4.5vw,4.4rem)}.stage[data-view=gauge] .readout{margin-top:10px;font-size:clamp(2.6rem,5vw,4.7rem)}
+.stage[data-view=colour]{background:rgba(var(--stateRGB),.23);border-color:rgba(var(--stateRGB),.72)}.stage[data-view=colour] .traffic{display:none}.stage[data-view=colour] .status{flex:1}.stage[data-view=colour] .status-heading{font-size:clamp(3rem,9vw,9rem)}.stage[data-view=colour] .readout{font-size:clamp(3rem,8vw,7.5rem)}
+.app:has(.stage[data-view=colour][data-state=green]){background:#18392f}.app:has(.stage[data-view=colour][data-state=yellow]){background:#39311e}.app:has(.stage[data-view=colour][data-state=red]){background:#3c2329}.app:has(.stage[data-view=colour]) .stage{background:rgba(var(--stateRGB),.12)}
+.meter-area{display:flex;flex-direction:column;gap:9px}.scale-track{height:13px;position:relative;background:#283747;border-radius:99px;display:flex;overflow:visible;gap:3px}.scale-track .zone{height:100%;background:var(--z);opacity:.67}.scale-track .zone:first-child{border-radius:99px 0 0 99px}.scale-track .zone:nth-child(3){border-radius:0 99px 99px 0}.marker{height:23px;width:5px;background:#fff;border-radius:4px;position:absolute;left:var(--marker,0%);top:-5px;box-shadow:0 0 0 2px #111b;transform:translateX(-50%);transition:left .15s ease;opacity:0}.marker.visible{opacity:1}.scale-numbers{display:flex;justify-content:space-between;position:relative;color:var(--muted);font-size:.78rem;font-variant-numeric:tabular-nums}.scale-numbers .bound{position:absolute;transform:translateX(-50%)}.threshold-key{display:flex;flex-wrap:wrap;justify-content:center;gap:9px 18px;text-align:center;color:var(--muted);font-size:.81rem}.key{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--dot)}.pending{height:4px;background:#ffffff12;border-radius:99px;overflow:hidden}.pending div{width:0;height:100%;background:var(--state);transition:width .1s linear}
+.sidebar{display:flex;flex-direction:column;gap:14px}.panel{padding:20px;display:flex;flex-direction:column;gap:15px}.panel-title{display:flex;justify-content:space-between;align-items:center;gap:8px}.panel-title h2{font-size:1rem;letter-spacing:-.025em;margin:0;font-weight:750}.session-time{font-size:2.4rem;font-weight:720;letter-spacing:-.05em;line-height:1;font-variant-numeric:tabular-nums}.stats-bar{height:10px;border-radius:99px;overflow:hidden;background:#283747;display:flex}.stats-bar i{height:100%;width:0;transition:width .2s}.stats-list{display:grid;grid-template-columns:1fr;gap:12px}.stat-row{display:flex;align-items:center;gap:8px;font-size:.88rem}.stat-row .pct{margin-left:auto;font-weight:740;white-space:nowrap}.stat-row .duration{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.79rem;min-width:48px;text-align:right}
+.challenge-panel{flex:1;justify-content:space-between}.challenge-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.challenge-top h2{margin:0;font-size:1rem;font-weight:750;letter-spacing:-.025em}.switch{display:inline-flex;align-items:center;gap:7px;font-size:.82rem;color:var(--muted);white-space:nowrap}.switch input{width:18px;height:18px;accent-color:var(--accent)}.challenge-value{font-size:2.6rem;line-height:1;letter-spacing:-.055em;font-weight:740;font-variant-numeric:tabular-nums}.challenge-detail{margin:8px 0 0;font-size:.84rem;color:var(--muted);line-height:1.45}.challenge-progress{height:8px;background:#293745;border-radius:99px;overflow:hidden}.challenge-progress div{height:100%;width:0;background:var(--green);transition:width .2s}.challenge-controls{display:flex;gap:8px}.challenge-controls select{min-width:0;flex:1;font-size:.83rem}.challenge-controls button{font-size:.83rem}.challenge-panel.disabled .challenge-controls,.challenge-panel.disabled .challenge-progress{opacity:.5}
+.footer{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:.8rem;color:var(--muted)}.notice{min-height:1.1em;color:var(--muted)}.notice.error{color:#ffa4a9}.footer:has(.notice:empty){display:none}
+dialog{padding:0;max-width:min(590px,calc(100vw - 28px));width:590px;max-height:calc(100dvh - 24px);background:var(--surface);color:var(--text);border:1px solid #3c4d60;border-radius:22px;box-shadow:0 25px 100px #0009;overflow:auto}dialog::backdrop{background:#05090ddd;backdrop-filter:blur(4px)}.dialog-body{padding:24px;display:flex;flex-direction:column;gap:20px}.dialog-top{display:flex;align-items:center;justify-content:space-between;gap:12px}.dialog-top h2{margin:0;font-size:1.4rem;letter-spacing:-.04em}.section{border-top:1px solid var(--edge);padding-top:18px;display:flex;flex-direction:column;gap:12px}.section h3{margin:0;font-size:.95rem;letter-spacing:-.01em}.setting-row{display:flex;justify-content:space-between;gap:16px;align-items:center}.setting-row label,.setting-row .label{font-size:.89rem;font-weight:650}.setting-row select{max-width:155px;font-size:.86rem}.setting-row input[type=number]{width:90px;background:var(--bg);border:1px solid var(--edge);border-radius:9px;padding:10px;color:var(--text);font-weight:650}.helper{margin:0;color:var(--muted);font-size:.83rem;line-height:1.5}.range-row{display:flex;align-items:center;gap:12px}.range-row input{flex:1;min-width:0;accent-color:var(--accent)}.range-row output{font-size:.87rem;font-variant-numeric:tabular-nums;min-width:64px;text-align:right}.cal-controls{display:flex;gap:10px;flex-wrap:wrap}.cal-controls button{flex:1}.cal-info{font-size:.81rem;color:var(--accent);min-height:1em}.dialog-bottom{display:flex;justify-content:space-between;gap:10px}.cal-track{height:5px;background:#293745;border-radius:99px;overflow:hidden}.cal-track div{height:100%;width:0;background:var(--accent);transition:width .1s}
+:fullscreen .app{max-width:none;height:100vh;padding:24px 32px;gap:16px}:fullscreen .board{grid-template-columns:minmax(0,1fr) 285px}:fullscreen .stage{min-height:0}:fullscreen .lamp{width:clamp(75px,13vh,155px)}:fullscreen .stage[data-view=gauge] .gauge{width:min(54%,480px)}:fullscreen .stage[data-view=colour] .status-heading{font-size:clamp(3.5rem,10vw,11rem)}:fullscreen .footer{display:none}
+@media(max-width:900px){.board{grid-template-columns:minmax(0,1fr) 250px}.panel{padding:16px}.app{gap:15px}.stage{padding:22px}.focus{gap:28px}.status-heading{font-size:clamp(2rem,5.5vw,4rem)}.readout{font-size:clamp(3rem,6vw,5rem)}.header-actions .secondary-label{display:none}}
+@media(max-width:700px){.app{padding:12px;gap:12px}.brand{gap:8px}.brand-icon{width:35px;height:35px;transform:scale(.92)}h1{font-size:1.38rem}.header-actions{gap:5px}.header-actions button{padding:0 10px;height:39px}.mic-button{min-width:0;font-size:.82rem}.toolbar{gap:8px}.mode-group{flex:1}.mode-group select{flex:1;min-width:0;font-size:.84rem}.segmented{width:100%}.segmented button{flex:1}.board{display:flex;flex-direction:column;gap:12px}.stage{min-height:365px;padding:18px;gap:13px}.focus{gap:22px}.traffic{gap:11px;padding:12px;border-radius:30px}.lamp{width:clamp(58px,10vh,79px)}.status-heading{font-size:clamp(2rem,7vw,3.1rem)}.status-sub{font-size:.86rem}.readout{font-size:clamp(2.8rem,10vw,4.4rem);margin-top:22px}.estimate{font-size:.75rem}.stage[data-view=gauge] .gauge{width:min(72%,240px)}.stage[data-view=gauge] .status-heading{font-size:clamp(2rem,7vw,3.2rem)}.stage[data-view=colour] .status-heading{font-size:clamp(3rem,10vw,5rem)}.sidebar{display:grid;grid-template-columns:1fr 1fr;gap:10px}.panel{padding:13px;border-radius:18px;gap:10px}.session-time,.challenge-value{font-size:1.9rem}.stats-list{gap:8px}.stat-row{font-size:.76rem;gap:5px;flex-wrap:wrap}.stat-row .duration{display:none}.challenge-controls{flex-wrap:wrap}.challenge-controls button,.challenge-controls select{height:33px;padding:0 8px}.challenge-controls button{flex:1}.challenge-detail{font-size:.74rem}.panel-title h2,.challenge-top h2{font-size:.86rem}.switch{font-size:0;gap:0}.switch input{width:17px;height:17px}.footer{font-size:.72rem}.threshold-key{gap:6px 9px;font-size:.72rem}.live{font-size:.72rem}.activity{font-size:.87rem}:fullscreen .app{height:auto;min-height:100vh;padding:12px}:fullscreen .board{display:flex}:fullscreen .lamp{width:65px}}
+@media(max-width:360px){.header-actions button{padding:0 7px}.brand-icon{display:none}.focus{gap:12px}.sidebar{grid-template-columns:1fr}.stage{padding:12px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+
+/* Light palette: readable status colours, native controls and all display styles. */
+:root[data-theme="light"]{color-scheme:light;--bg:#eef3f7;--surface:#ffffff;--surface2:#f2f6fa;--edge:#ccd7e2;--text:#172b3d;--muted:#506579;--green:#087b4a;--yellow:#946800;--red:#b52f40;--accent:#176a93;--state:#53677a;--stateRGB:83,103,122}
+[data-theme="light"] button:hover,[data-theme="light"] select:hover{background:#e2edf5;border-color:#91aabe}
+[data-theme="light"] button.primary{color:#fff;background:#176a93;border-color:#176a93}
+[data-theme="light"] button.primary:hover{background:#115576}
+[data-theme="light"] button[aria-pressed=true]{background:#dcecf5;color:#175e82;border-color:#94bdcf}
+[data-theme="light"] .segmented button[aria-pressed=true]{background:#dceaf3;color:#183e58;border-color:#b0c9db}
+[data-theme="light"] .segmented button:not([aria-pressed=true]):hover{color:var(--text);background:#edf4f8}
+[data-theme="light"] .brand-icon{background:#dcecf5}
+[data-theme="light"] .brand-icon i{background:#176a93}
+[data-theme="light"] .stage[data-state=idle]{--state:#53677a;--stateRGB:83,103,122}
+[data-theme="light"] .stage[data-state=green]{--stateRGB:8,123,74}
+[data-theme="light"] .stage[data-state=yellow]{--stateRGB:148,104,0}
+[data-theme="light"] .stage[data-state=red]{--stateRGB:181,47,64}
+[data-theme="light"] .traffic{background:#e6edf2;border-color:#bbc9d4;box-shadow:inset 0 2px 9px #5065791a,0 16px 32px #334c6015}
+[data-theme="light"] .lamp{background:color-mix(in srgb,var(--lamp) 13%,#e6edf2);opacity:.63}
+[data-theme="light"] .lamp.green{--lamp:#24b578}
+[data-theme="light"] .lamp.yellow{--lamp:#edb631}
+[data-theme="light"] .lamp.red{--lamp:#f06b74}
+[data-theme="light"] .lamp.on{opacity:1;background:var(--lamp);color:#172b3d;box-shadow:0 0 27px color-mix(in srgb,var(--lamp) 38%,transparent),inset 0 0 0 7px #fff4}
+[data-theme="light"] .needle{background:#263b50}
+[data-theme="light"] .hub{background:#253b50;border-color:#8095a7}
+[data-theme="light"] .scale-track,[data-theme="light"] .stats-bar,[data-theme="light"] .challenge-progress,[data-theme="light"] .cal-track,[data-theme="light"] .pending{background:#dbe4ec}
+[data-theme="light"] .marker{background:#162b3d;box-shadow:0 0 0 2px #fff}
+[data-theme="light"] .notice.error{color:#a91e35}
+[data-theme="light"] dialog{border-color:#b6c7d4;box-shadow:0 25px 80px #1a304844}
+[data-theme="light"] dialog::backdrop{background:#2a405a88}
+[data-theme="light"] .app:has(.stage[data-view=colour][data-state=green]){background:#d8f1e4}
+[data-theme="light"] .app:has(.stage[data-view=colour][data-state=yellow]){background:#fff0c9}
+[data-theme="light"] .app:has(.stage[data-view=colour][data-state=red]){background:#fbe0e4}
+[data-theme="light"] .app:has(.stage[data-view=colour]) .stage{background:rgba(var(--stateRGB),.08)}
+@media(max-width:520px){header{gap:8px}.brand-icon{display:none}.brand h1{font-size:1.22rem}.header-actions{gap:4px}.header-actions button.icon{width:34px;padding:0}.header-actions .mic-button{padding:0 9px;font-size:.78rem}}
+@media(max-width:360px){.brand h1{font-size:1.1rem}.header-actions button.icon{width:30px}.header-actions .mic-button{padding:0 6px;font-size:.73rem}}
+@media(max-width:320px){header{flex-wrap:wrap}.header-actions{width:100%;justify-content:space-between}}
+</style>
+</head>
+<body>
+<main class="app" id="app">
+<header>
+<div class="brand"><div class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div><h1>Noise Meter</h1></div>
+<div class="header-actions">
+<button class="icon ghost" id="themeBtn" aria-label="Switch to light mode" title="Switch to light mode"><span class="symbol" id="themeIcon" aria-hidden="true">☀</span><span class="secondary-label" id="themeText">Light mode</span></button>
+<button class="icon ghost" id="settingsBtn" aria-label="Settings" title="Settings"><span class="symbol" aria-hidden="true">⚙</span><span class="secondary-label">Settings</span></button>
+<button class="icon ghost" id="fullBtn" aria-label="Enter fullscreen" title="Fullscreen"><span class="symbol" aria-hidden="true">⛶</span><span class="secondary-label" id="fullText">Fullscreen</span></button>
+<button class="primary mic-button" id="micBtn">Start microphone</button>
+</div>
+</header>
+<div class="toolbar">
+<div class="mode-group"><label class="field-label" for="mode">Activity</label><select id="mode"><option value="silent">Silent reading / tests</option><option value="independent">Independent work</option><option value="group">Group work</option><option value="custom">Custom</option></select></div>
+<div class="segmented" role="group" aria-label="Monitor display"><button data-view="traffic" aria-pressed="true">Traffic light</button><button data-view="gauge" aria-pressed="false">Gauge</button><button data-view="colour" aria-pressed="false">Colour screen</button></div>
+</div>
+<div class="board">
+<section class="stage" id="stage" data-state="idle" data-view="traffic" aria-label="Live noise monitor">
+<div class="stage-top"><span class="activity" id="activity">Independent work</span><div class="live" id="live"><span class="live-dot"></span><span id="liveText">Microphone off</span></div></div>
+<div class="focus">
+<div class="traffic" aria-hidden="true"><div class="lamp red" data-lamp="red"><span>!</span></div><div class="lamp yellow" data-lamp="yellow"><span>–</span></div><div class="lamp green" data-lamp="green"><span>✓</span></div></div>
+<div class="gauge" aria-hidden="true"><div class="dial" id="dial"><div class="dial-face"></div><div class="dial-cutout"></div><div class="needle" id="needle"></div><div class="hub"></div></div><div class="dial-labels"><span>20 dB</span><span>100 dB</span></div></div>
+<div class="status">
+<h2 class="status-heading" id="status" aria-live="polite">Ready</h2>
+<p class="status-sub" id="statusSub">Start the microphone to measure classroom noise.</p>
+<div class="readout"><span id="reading">—</span> <small>dB</small></div>
+<div class="estimate" id="estimate">Estimated sound level</div>
+</div>
+</div>
+<div class="meter-area">
+<div class="scale-track" id="scale" aria-hidden="true"><i class="zone" id="zoneG" style="--z:var(--green)"></i><i class="zone" id="zoneY" style="--z:var(--yellow)"></i><i class="zone" id="zoneR" style="--z:var(--red)"></i><span class="marker" id="marker"></span></div>
+<div class="scale-numbers"><span>20 dB</span><span id="boundG" class="bound"></span><span id="boundR" class="bound"></span><span>100 dB</span></div>
+<div class="threshold-key" id="thresholdKey"><span class="key"><i class="dot" style="--dot:var(--green)"></i><span id="rangeG"></span></span><span class="key"><i class="dot" style="--dot:var(--yellow)"></i><span id="rangeY"></span></span><span class="key"><i class="dot" style="--dot:var(--red)"></i><span id="rangeR"></span></span></div>
+<div class="pending" title="Sustained noise confirmation"><div id="pendingFill"></div></div>
+</div>
+</section>
+<aside class="sidebar">
+<section class="panel">
+<div class="panel-title"><h2>Session</h2><button class="small ghost" id="resetSession">Reset</button></div>
+<div class="session-time" id="sessionTime">00:00</div>
+<div class="stats-bar" aria-hidden="true"><i id="barG" style="background:var(--green)"></i><i id="barY" style="background:var(--yellow)"></i><i id="barR" style="background:var(--red)"></i></div>
+<div class="stats-list">
+<div class="stat-row"><i class="dot" style="--dot:var(--green)"></i><span>Good</span><span class="pct" id="pctG">—</span><span class="duration" id="timeG">00:00</span></div>
+<div class="stat-row"><i class="dot" style="--dot:var(--yellow)"></i><span>A bit loud</span><span class="pct" id="pctY">—</span><span class="duration" id="timeY">00:00</span></div>
+<div class="stat-row"><i class="dot" style="--dot:var(--red)"></i><span>Too loud</span><span class="pct" id="pctR">—</span><span class="duration" id="timeR">00:00</span></div>
+</div>
+</section>
+<section class="panel challenge-panel disabled" id="challengePanel">
+<div class="challenge-top"><h2>Green challenge</h2><label class="switch"><input type="checkbox" id="challengeEnabled" aria-label="Enable green challenge">On</label></div>
+<div><div class="challenge-value" id="challengeTime">05:00</div><p class="challenge-detail" id="challengeDetail">Stay in green for the full timer.</p></div>
+<div class="challenge-progress"><div id="challengeFill"></div></div>
+<div class="challenge-controls"><select id="challengeDuration" aria-label="Challenge duration"><option value="1">1 minute</option><option value="2">2 minutes</option><option value="3">3 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select><button class="ghost" id="resetChallenge">Restart</button></div>
+</section>
+</aside>
+</div>
+<div class="footer"><span class="notice" id="notice" role="status"></span></div>
+</main>
+<dialog id="settings" aria-labelledby="settingsTitle">
+<div class="dialog-body">
+<div class="dialog-top"><h2 id="settingsTitle">Settings</h2><button class="small ghost" id="closeSettings">Done</button></div>
+<div class="section"><h3>Noise thresholds</h3><p class="helper">Choose the boundaries for the Custom activity. The built-in presets are intended as classroom cues, not acoustic standards.</p>
+<div class="setting-row"><label for="customG">Green below (dB)</label><input type="number" id="customG" min="25" max="89" step="1"></div>
+<div class="setting-row"><label for="customR">Red above (dB)</label><input type="number" id="customR" min="26" max="95" step="1"></div>
+<div class="setting-row"><label for="delay">Warning delay</label><select id="delay"><option value="1">1 second</option><option value="2">2 seconds</option><option value="3">3 seconds</option><option value="4">4 seconds</option><option value="5">5 seconds</option></select></div>
+<p class="helper">A change must persist for the selected delay. Brief sounds won't change the classroom signal.</p></div>
+<div class="section"><h3>Microphone calibration</h3><p class="helper">Microphones measure relative digital audio levels. Uncalibrated dB values are estimates. Calibrate using a sound level meter placed near your microphone; otherwise choose a quiet-room reference of roughly 40 dB.</p>
+<div class="setting-row"><label for="refLevel">Reference level (dB)</label><input type="number" id="refLevel" min="25" max="90" step="1" value="40"></div>
+<div class="cal-controls"><button id="calibrate">Calibrate for 5 seconds</button><button class="ghost" id="resetCal">Reset calibration</button></div>
+<div class="cal-track"><div id="calFill"></div></div><div class="cal-info" id="calInfo"></div>
+<label class="field-label" for="sensitivity">Sensitivity (fine adjustment)</label><div class="range-row"><input type="range" id="sensitivity" min="-30" max="30" step="1"><output id="sensitivityValue"></output></div>
+<p class="helper">Increase sensitivity if the room seems louder than the meter shows. Keep the microphone in a consistent location.</p></div>
+<div class="section"><h3>Display and sound</h3>
+<div class="setting-row"><label for="chime">Play chime on red</label><label class="switch"><input type="checkbox" id="chime">On</label></div>
+<div class="setting-row"><label for="showDb">Show sound level</label><label class="switch"><input type="checkbox" id="showDb">On</label></div>
+<div class="setting-row"><label for="showStats">Show session and challenge</label><label class="switch"><input type="checkbox" id="showStats">On</label></div>
+</div>
+<div class="dialog-bottom"><button class="ghost" id="restoreDefaults">Restore defaults</button><button class="primary" id="closeSettings2">Done</button></div>
+</div>
+</dialog>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const presets={silent:[45,55],independent:[55,65],group:[65,75]};
+const labels={silent:"Silent reading / tests",independent:"Independent work",group:"Group work",custom:"Custom"};
+const defaults={theme:"dark",mode:"independent",view:"traffic",customG:55,customR:65,delay:2,chime:false,showDb:true,showStats:true,offset:100,calibrated:false,sensitivity:0,challenge:false,challengeDuration:5,refLevel:40};
+const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
+function loadSettings(){
+ let raw={};try{raw=JSON.parse(localStorage.getItem("classroomNoiseMeter.v1")||"{}")||{}}catch(e){}
+ let p={...defaults,...raw};
+ if(!["dark","light"].includes(p.theme))p.theme=defaults.theme;
+ if(!Object.keys(labels).includes(p.mode))p.mode=defaults.mode;
+ if(!["traffic","gauge","colour"].includes(p.view))p.view=defaults.view;
+ p.customG=clamp(Number(p.customG)||55,25,89);p.customR=clamp(Number(p.customR)||65,p.customG+1,95);
+ p.delay=clamp(Number(p.delay)||2,1,5);p.offset=clamp(Number(p.offset)||100,0,160);p.sensitivity=clamp(Number(p.sensitivity)||0,-30,30);
+ p.challengeDuration=[1,2,3,5,10,15,20,30].includes(Number(p.challengeDuration))?Number(p.challengeDuration):5;
+ p.refLevel=clamp(Number(p.refLevel)||40,25,90);
+ for(let k of ["chime","showDb","showStats","calibrated","challenge"])p[k]=typeof p[k]==="boolean"?p[k]:defaults[k];
+ return p;
+}
+let prefs=loadSettings();
+function save(){try{localStorage.setItem("classroomNoiseMeter.v1",JSON.stringify(prefs))}catch(e){}}
+let ctx=null,stream=null,source=null,analyser=null,samples=null,tickId=null,running=false,starting=false,monitorToken=0;
+let state="idle",filteredPower=null,lastTime=0,muteUntil=0,lastChime=-Infinity;
+let crossing={aboveGreen:null,aboveRed:null,belowGreen:null,belowRed:null};
+function clearCrossings(){for(const k of Object.keys(crossing))crossing[k]=null;}
+let tracked={green:0,yellow:0,red:0},challengeElapsed=0,challengeWon=false,cal=null;
+let lastLevel=null,settingsOpen=false;
+const colors=["green","yellow","red"];
+function thresholds(){return prefs.mode==="custom"?[prefs.customG,prefs.customR]:presets[prefs.mode]}
+function classify(level){const [g,r]=thresholds();return level<g?"green":level<=r?"yellow":"red"}
+const displayText={idle:["Ready","Start the microphone to measure classroom noise."],green:["Good","Keep it up!"],yellow:["A bit loud","Bring the noise level down."],red:["Too loud","Quiet down, please."]};
+function fmt(ms,ceil=false){const n=Math.max(0,(ceil?Math.ceil:Math.floor)(ms/1000));const h=Math.floor(n/3600),m=Math.floor(n/60)%60,s=n%60;return (h?h+":"+String(m).padStart(2,"0"):String(m).padStart(2,"0"))+":"+String(s).padStart(2,"0")}
+function setNotice(s="",err=false){$("notice").textContent=s;$("notice").classList.toggle("error",err)}
+function updateStatus(next){
+ state=next;$("stage").dataset.state=next;
+ $("status").textContent=displayText[next][0];
+ $("statusSub").textContent=displayText[next][1];
+ if(next==="idle"&&running){$("status").textContent="Listening";$("statusSub").textContent="Measuring the room…"}
+ for(const el of document.querySelectorAll("[data-lamp]"))el.classList.toggle("on",el.dataset.lamp===next);
+}
+function renderThresholds(){
+ const [g,r]=thresholds(),point=x=>clamp((x-20)/80,0,1);
+ $("zoneG").style.flex=String(point(g));$("zoneY").style.flex=String(point(r)-point(g));$("zoneR").style.flex=String(1-point(r));
+ $("boundG").style.left=point(g)*100+"%";$("boundR").style.left=point(r)*100+"%";
+ $("boundG").textContent=g;$("boundR").textContent=r;
+ // Keep closely spaced custom boundaries readable; the legend still gives exact values.
+ $("boundG").style.visibility=(g<=28||r-g<6)?"hidden":"visible";
+ $("boundR").style.visibility=r>=92?"hidden":"visible";
+ $("rangeG").textContent="Good < "+g+" dB";$("rangeY").textContent=g+"–"+r+" dB";$("rangeR").textContent="Too loud > "+r+" dB";
+ $("dial").style.setProperty("--angleOne",point(g)*180+"deg");$("dial").style.setProperty("--angleTwo",point(r)*180+"deg");
+ $("activity").textContent=labels[prefs.mode];
+}
+function renderReading(level){
+ lastLevel=level;
+ const valid=Number.isFinite(level);
+ $("reading").textContent=valid?Math.round(level):"—";
+ const pct=valid?clamp((level-20)/80,0,1):0;
+ $("scale").style.setProperty("--marker",pct*100+"%");
+ $("marker").classList.toggle("visible",valid);
+ $("needle").style.setProperty("--needleAngle",pct*180+"deg");
+ $("estimate").textContent=prefs.calibrated?"Reference-adjusted estimate":"Estimated sound level";
+}
+function renderStats(){
+ const total=colors.reduce((t,k)=>t+tracked[k],0);$("sessionTime").textContent=fmt(total);
+ colors.forEach((k,i)=>{
+   const c="GYR"[i],pct=total?tracked[k]/total*100:0;$("pct"+c).textContent=total?Math.round(pct)+"%":"—";$("time"+c).textContent=fmt(tracked[k]);$("bar"+c).style.width=pct+"%";
+ });
+}
+function renderChallenge(){
+ const total=prefs.challengeDuration*60000;
+ $("challengePanel").classList.toggle("disabled",!prefs.challenge);
+ $("challengeEnabled").checked=prefs.challenge;$("challengeDuration").value=prefs.challengeDuration;
+ $("challengeDuration").disabled=!prefs.challenge;$("resetChallenge").disabled=!prefs.challenge;
+ $("challengeTime").textContent=challengeWon?"Complete!":fmt(total-challengeElapsed,true);
+ $("challengeTime").style.color=challengeWon?"var(--green)":"";
+ $("challengeFill").style.width=(challengeWon?100:clamp(challengeElapsed/total*100,0,100))+"%";
+ $("challengeDetail").textContent=challengeWon?"Well done! You reached your goal.":!prefs.challenge?"Stay in green for the full timer.":!running?"Start the microphone to begin.":state==="green"?"Keep the room in green.":state==="idle"?"Waiting for the noise reading.":"Return to green to start again.";
+}
+function resetChallenge(){challengeElapsed=0;challengeWon=false;renderChallenge()}
+function renderTheme(){
+ const light=prefs.theme==="light",target=light?"Dark mode":"Light mode",label=light?"Switch to dark mode":"Switch to light mode";
+ document.documentElement.dataset.theme=prefs.theme;
+ $("themeText").textContent=target;$("themeIcon").textContent=light?"☾":"☀";
+ $("themeBtn").setAttribute("aria-label",label);$("themeBtn").title=label;
+}
+function syncPrefs(){
+ renderTheme();
+ $("mode").value=prefs.mode;
+ $("stage").dataset.view=prefs.view;
+ document.querySelectorAll("[data-view]:is(button)").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===prefs.view)));
+ $("customG").value=prefs.customG;$("customR").value=prefs.customR;$("delay").value=prefs.delay;
+ $("sensitivity").value=prefs.sensitivity;$("sensitivityValue").value=(prefs.sensitivity>0?"+":"")+prefs.sensitivity+" dB";
+ $("refLevel").value=prefs.refLevel;
+ $("chime").checked=prefs.chime;$("showDb").checked=prefs.showDb;$("showStats").checked=prefs.showStats;
+ document.querySelector(".readout").hidden=!prefs.showDb;document.querySelector(".estimate").hidden=!prefs.showDb;
+ document.querySelector(".sidebar").hidden=!prefs.showStats;document.querySelector(".board").style.gridTemplateColumns=prefs.showStats?"":"minmax(0,1fr)";
+ $("calInfo").textContent=prefs.calibrated?"Reference calibration saved.":"No reference calibration yet.";
+ renderThresholds();renderReading(lastLevel);renderChallenge();
+}
+function reevaluate(){
+ clearCrossings();$("pendingFill").style.width="0%";filteredPower=null;
+ // A newly selected activity should begin with a fresh confirmed reading.
+ if(running&&!cal){updateStatus("idle");if(!challengeWon)challengeElapsed=0}
+ renderThresholds();renderChallenge();
+}
+function micUI(){
+ $("micBtn").textContent=starting?"Connecting…":running?"Stop microphone":"Start microphone";$("micBtn").disabled=starting;
+ $("micBtn").classList.toggle("primary",!running);$("live").classList.toggle("active",running);$("liveText").textContent=starting?"Connecting…":running?"Microphone on":"Microphone off";
+ $("calibrate").disabled=!running||!!cal;if(!running&&!prefs.calibrated)$("calInfo").textContent="Start the microphone before calibrating.";
+}
+function dbfsFromBuffer(buf){
+ let sum=0,mean=0;for(let i=0;i<buf.length;i++)mean+=buf[i];mean/=buf.length;
+ for(let i=0;i<buf.length;i++){const v=buf[i]-mean;sum+=v*v}
+ const power=Math.max(sum/buf.length,1e-12);return {power,dbfs:10*Math.log10(power)}
+}
+function beep(now){
+ if(!prefs.chime||!ctx||ctx.state!=="running"||now-lastChime<5000)return;
+ try{
+  const t=ctx.currentTime,osc=ctx.createOscillator(),gain=ctx.createGain();osc.type="sine";osc.frequency.setValueAtTime(660,t);osc.frequency.setValueAtTime(520,t+.16);gain.gain.setValueAtTime(.0001,t);gain.gain.exponentialRampToValueAtTime(.06,t+.035);gain.gain.exponentialRampToValueAtTime(.0001,t+.36);osc.connect(gain);gain.connect(ctx.destination);osc.start(t);osc.stop(t+.38);
+  lastChime=now;muteUntil=now+900;
+ }catch(e){}
+}
+function cancelCalibration(message){
+ if(!cal)return;cal=null;$("calFill").style.width="0%";$("calInfo").textContent=message||"Calibration cancelled.";
+ filteredPower=null;clearCrossings();lastTime=performance.now();updateStatus("idle");micUI();
+}
+function calibrateTick(now,rawDbfs){
+ if(!cal)return;
+ cal.samples.push(rawDbfs);
+ $("calFill").style.width=clamp((now-cal.start)/5000*100,0,100)+"%";
+ if(now-cal.start<5000)return;
+ let vals=cal.samples.filter(Number.isFinite).sort((a,b)=>a-b);
+ if(vals.length<15||vals[Math.floor(vals.length/2)]<-100){
+  cancelCalibration("Calibration needs a usable microphone signal. Try again.");return;
+ }
+ let median=vals[Math.floor(vals.length/2)];prefs.offset=clamp(cal.reference-median,0,160);prefs.calibrated=true;
+ cal=null;save();$("calFill").style.width="100%";$("calInfo").textContent="Calibration saved. Adjust sensitivity if needed.";
+ filteredPower=null;clearCrossings();lastTime=now;updateStatus("idle");micUI();renderReading(null);
+}
+function processLevel(now,level,dt){
+ renderReading(level);
+ const next=classify(level);
+ const previousState=state;
+ const condition={aboveGreen:next!=="green",aboveRed:next==="red",belowGreen:next==="green",belowRed:next!=="red"};
+ for(const key of Object.keys(crossing)){
+  if(condition[key]){if(crossing[key]===null)crossing[key]=now;}
+  else crossing[key]=null;
+ }
+ const wait=prefs.delay*1000,age=k=>crossing[k]===null?0:now-crossing[k];
+ let confirmed=state,progress=0;
+ // Confirm each threshold independently, so fluctuating between yellow
+ // and red still counts as continuously above the green boundary.
+ if(state==="idle"){
+  if(age("aboveRed")>=wait)confirmed="red";
+  else if(age("aboveGreen")>=wait)confirmed="yellow";
+  else if(age("belowGreen")>=wait)confirmed="green";
+  progress=Math.max(age("aboveGreen"),age("belowGreen"));
+ }else if(state==="green"){
+  if(age("aboveRed")>=wait)confirmed="red";
+  else if(age("aboveGreen")>=wait)confirmed="yellow";
+  progress=age("aboveGreen");
+ }else if(state==="yellow"){
+  if(age("aboveRed")>=wait)confirmed="red";
+  else if(age("belowGreen")>=wait)confirmed="green";
+  progress=Math.max(age("aboveRed"),age("belowGreen"));
+ }else if(state==="red"){
+  if(age("belowGreen")>=wait)confirmed="green";
+  else if(age("belowRed")>=wait)confirmed="yellow";
+  progress=age("belowRed");
+ }
+ if(confirmed!==state){updateStatus(confirmed);progress=0;if(confirmed==="red")beep(now);}
+ $("pendingFill").style.width=clamp(progress/wait*100,0,100)+"%";
+ // Count confirmed display states only. Do not count time before confirmation.
+ if(colors.includes(previousState))tracked[previousState]+=dt;
+ if(prefs.challenge&&!challengeWon){
+  if(state==="green"&&previousState==="green"){challengeElapsed+=dt;if(challengeElapsed>=prefs.challengeDuration*60000){challengeElapsed=prefs.challengeDuration*60000;challengeWon=true}}
+  else if(state!=="green")challengeElapsed=0;
+ }
+ renderStats();renderChallenge();
+}
+function tick(){
+ if(!running||!analyser)return;
+ const now=performance.now(),elapsed=now-lastTime;lastTime=now;
+ if(elapsed>750){clearCrossings();filteredPower=null}
+ if(ctx.state!=="running"){setNotice("Microphone audio is paused. Tap Stop, then Start to reconnect.",true);return}
+ if(now<muteUntil)return; // Ignore the application's own warning chime.
+ analyser.getFloatTimeDomainData(samples);
+ const {power,dbfs}=dbfsFromBuffer(samples);
+ if(cal){calibrateTick(now,dbfs);return}
+ // A modest 200 ms power average keeps the live readout stable.
+ const dt=elapsed>750?0:Math.min(elapsed,250);
+ filteredPower=filteredPower===null?power:filteredPower+(power-filteredPower)*(1-Math.exp(-Math.max(dt,10)/200));
+ const level=clamp(10*Math.log10(Math.max(filteredPower,1e-12))+prefs.offset+prefs.sensitivity,0,140);
+ processLevel(now,level,dt);
+}
+async function startMic(){
+ if(starting||running)return;starting=true;const token=++monitorToken;micUI();setNotice("Waiting for microphone permission…");
+ let acquired=null,localCtx=null;
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone access needs a supported browser and a secure page (HTTPS or localhost).");
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw new Error("Web Audio is not supported in this browser.");
+  localCtx=new AC();await localCtx.resume();
+  acquired=await navigator.mediaDevices.getUserMedia({audio:{autoGainControl:{ideal:false},echoCancellation:{ideal:false},noiseSuppression:{ideal:false},channelCount:{ideal:1}},video:false});
+  if(token!==monitorToken){acquired.getTracks().forEach(t=>t.stop());await localCtx.close();return}
+  if(localCtx.state!=="running")await localCtx.resume();
+  ctx=localCtx;stream=acquired;source=ctx.createMediaStreamSource(stream);analyser=ctx.createAnalyser();analyser.fftSize=2048;source.connect(analyser);samples=new Float32Array(analyser.fftSize);
+  running=true;starting=false;filteredPower=null;clearCrossings();muteUntil=0;lastTime=performance.now();
+  for(const track of stream.getAudioTracks()){track.addEventListener("ended",()=>{if(running&&stream===acquired){stopMic();setNotice("Microphone disconnected. Start it again to reconnect.",true)}})}
+  micUI();updateStatus("idle");renderReading(null);setNotice("");tickId=setInterval(tick,100);renderChallenge();
+ }catch(e){
+  if(acquired)acquired.getTracks().forEach(t=>t.stop());if(localCtx&&localCtx.state!=="closed")localCtx.close().catch(()=>{});
+  if(token!==monitorToken)return;
+  running=false;starting=false;stream=null;ctx=null;source=null;analyser=null;micUI();
+  const messages={NotAllowedError:"Microphone permission was denied. Allow microphone access in your browser and try again.",NotFoundError:"No microphone detected. Connect one and try again.",NotReadableError:"The microphone is unavailable. Check your device settings or other apps."};
+  const msg=messages[e.name]||e.message||"Unable to start microphone.";
+  setNotice(msg,true);$("statusSub").textContent=msg;
+ }
+}
+function stopMic(){
+ ++monitorToken;running=false;starting=false;
+ clearInterval(tickId);tickId=null;if(cal)cancelCalibration("Calibration cancelled.");
+ if(stream)stream.getTracks().forEach(t=>t.stop());if(source){try{source.disconnect()}catch(e){}}if(ctx&&ctx.state!=="closed")ctx.close().catch(()=>{});
+ stream=null;ctx=null;analyser=null;source=null;samples=null;filteredPower=null;clearCrossings();
+ $("pendingFill").style.width="0%";updateStatus("idle");renderReading(null);
+ if(!challengeWon)challengeElapsed=0;
+ micUI();renderChallenge();setNotice("");
+}
+$("micBtn").addEventListener("click",()=>running?stopMic():startMic());
+$("mode").addEventListener("change",e=>{prefs.mode=e.target.value;save();reevaluate()});
+document.querySelectorAll("button[data-view]").forEach(b=>b.addEventListener("click",()=>{prefs.view=b.dataset.view;save();syncPrefs()}));
+$("resetSession").onclick=()=>{tracked={green:0,yellow:0,red:0};renderStats()};
+$("challengeEnabled").onchange=e=>{prefs.challenge=e.target.checked;save();resetChallenge()};
+$("challengeDuration").onchange=e=>{prefs.challengeDuration=Number(e.target.value);save();resetChallenge()};
+$("resetChallenge").onclick=resetChallenge;
+$("fullBtn").onclick=async()=>{
+ try{if(document.fullscreenElement){await document.exitFullscreen()}else if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen()}else{setNotice("Fullscreen isn't supported by this browser. You can use its fullscreen or home-screen mode.",true)}}
+ catch(e){setNotice("Fullscreen could not be opened in this browser.",true)}
+};
+document.addEventListener("fullscreenchange",()=>{$("fullText").textContent=document.fullscreenElement?"Exit fullscreen":"Fullscreen";$("fullBtn").setAttribute("aria-label",document.fullscreenElement?"Exit fullscreen":"Enter fullscreen")});
+function openSettings(){settingsOpen=true;syncPrefs();micUI();$("settings").showModal()}
+function closeSettings(){if(cal)cancelCalibration("Calibration cancelled.");$("settings").close()}
+$("themeBtn").onclick=()=>{prefs.theme=prefs.theme==="light"?"dark":"light";save();renderTheme()};
+$("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("closeSettings2").onclick=closeSettings;
+$("settings").addEventListener("close",()=>{settingsOpen=false;if(cal)cancelCalibration("Calibration cancelled.")});
+$("customG").onchange=e=>{const n=Number(e.target.value);prefs.customG=clamp(Number.isFinite(n)?n:55,25,89);prefs.customR=Math.max(prefs.customG+1,prefs.customR);prefs.mode="custom";save();syncPrefs();reevaluate()};
+$("customR").onchange=e=>{const n=Number(e.target.value);prefs.customR=clamp(Number.isFinite(n)?n:65,prefs.customG+1,95);prefs.mode="custom";save();syncPrefs();reevaluate()};
+$("delay").onchange=e=>{prefs.delay=Number(e.target.value);save();reevaluate()};
+$("sensitivity").oninput=e=>{prefs.sensitivity=Number(e.target.value);$("sensitivityValue").value=(prefs.sensitivity>0?"+":"")+prefs.sensitivity+" dB";save();reevaluate()};
+$("refLevel").onchange=e=>{prefs.refLevel=clamp(Number(e.target.value)||40,25,90);e.target.value=prefs.refLevel;save()};
+for(const key of ["chime","showDb","showStats"]){$(key).onchange=e=>{prefs[key]=e.target.checked;save();syncPrefs()}}
+$("calibrate").onclick=()=>{
+ if(!running||cal)return;
+ prefs.refLevel=clamp(Number($("refLevel").value)||40,25,90);$("refLevel").value=prefs.refLevel;
+ clearCrossings();cal={start:performance.now(),samples:[],reference:prefs.refLevel};if(!challengeWon)challengeElapsed=0;
+ $("calInfo").textContent="Measuring… keep the sound level steady for 5 seconds.";$("calFill").style.width="0%";updateStatus("idle");$("statusSub").textContent="Calibrating microphone…";renderReading(null);micUI();renderChallenge();
+};
+$("resetCal").onclick=()=>{if(cal)cancelCalibration();prefs.offset=defaults.offset;prefs.sensitivity=0;prefs.calibrated=false;save();syncPrefs();reevaluate();$("calFill").style.width="0%"};
+$("restoreDefaults").onclick=()=>{if(cal)cancelCalibration();prefs={...defaults};save();syncPrefs();reevaluate();resetChallenge();$("calFill").style.width="0%"};
+window.addEventListener("pagehide",()=>{if(running||starting)stopMic()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){lastTime=performance.now();clearCrossings();filteredPower=null}});
+syncPrefs();micUI();renderStats();updateStatus("idle");
+</script>
+</body>
+</html>
