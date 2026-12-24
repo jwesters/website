@@ -319,6 +319,12 @@ APP_NAME_ICONS = {
     "Farkle": "🎲",
     "Farkle Dice": "🎲",
     "Farkle Dice Game": "🎲",
+    "Shut the Box": "🎲",
+    "Shut the Box Dice": "🎲",
+    "Ship Captain and Crew": "🎲",
+    "Ship Captain Crew": "🎲",
+    "Ship Captain and Crew Dice": "🎲",
+    "Ship Captain Crew Dice": "🎲",
     "Bomb Blitz": "💣",
     "BoxBall": "🟦",
     "Tank Battle Reloaded": "💥",
@@ -386,10 +392,14 @@ APP_NAME_ICONS = {
 
 # App-name category overrides are deliberately narrow, so a dice game is
 # categorized correctly even if it lives in a general arcade or card folder.
+DICE_GAME_CATEGORY = ("Strategy, Board & Logic Games", "Classic Board & Dice Games")
 APP_NAME_CATEGORIES = {
-    name: ("Strategy, Board & Logic Games", "Classic Board & Dice Games")
+    name: DICE_GAME_CATEGORY
     for name in ("Piggy", "Piggy Dice", "Piggy Dice Game",
-                 "Farkle", "Farkle Dice", "Farkle Dice Game")
+                 "Farkle", "Farkle Dice", "Farkle Dice Game",
+                 "Shut the Box", "Shut the Box Dice",
+                 "Ship Captain and Crew", "Ship Captain Crew",
+                 "Ship Captain and Crew Dice", "Ship Captain Crew Dice")
 }
 
 # Keyword rules. Longest keyword match wins.
@@ -786,6 +796,9 @@ EXACT_APP_CATEGORIES: Dict[str, Tuple[str, str]] = {
     "yahtzee.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
     "piggy.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
     "farkle.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
+    "shut_the_box.html": DICE_GAME_CATEGORY,
+    "ship_captain_and_crew.html": DICE_GAME_CATEGORY,
+    "ship_captain_crew.html": DICE_GAME_CATEGORY,
     "checkers_game.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
     "retro_mahjongg.html": ("Strategy, Board & Logic Games", "Logic & Number Puzzles"),
     "jigsaw_puzzle.html": ("Strategy, Board & Logic Games", "Logic & Number Puzzles"),
@@ -1334,6 +1347,18 @@ def app_name_key(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", text.casefold())
 
 
+@lru_cache(maxsize=None)
+def is_dice_games_directory(rel_path: str) -> bool:
+    """Match an exact ancestor folder, regardless of case or separators.
+
+    Supports DiceGames, Dice_Games, Dice Games, and Dice-Games anywhere
+    in the repository, including nested apps with generic entrypoints.
+    Never matches a filename or a folder such as DiceGamesArchive.
+    """
+    return any(app_name_key(part) == "dicegames"
+               for part in normalize_path(rel_path).split("/")[:-1])
+
+
 GENERIC_APP_NAMES = {"index", "home", "main", "app", "game", "untitled",
                      "untitleddocument", "welcome", "start", "default"}
 
@@ -1591,6 +1616,8 @@ def icon_for_file(rel_path: str, category: str, subcategory: str,
     informative title/filename/parent keywords, and category fallbacks.
     """
     base = Path(normalize_path(rel_path)).name
+    if is_dice_games_directory(rel_path):
+        return safe_icon("🎲")
     # A reviewed filename rule supersedes a conflicting older filename
     # mapping; other exact filename overrides retain priority over titles.
     reviewed_file = next((APP_ICON_KEYS[key] for key in app_name_keys(base)
@@ -1644,8 +1671,9 @@ def icon_for_file(rel_path: str, category: str, subcategory: str,
 # ---------------------------------------------------------------------------
 # No index_catalog.json file is required or read. The metadata below replaces
 # the former external catalog. Category precedence:
-# exact app > built-in exact path > filename > built-in filename > folder
-# > built-in folder > legacy keyword fallbacks.
+# Dice Games directory > exact app > built-in exact path > filename >
+# built-in filename > reviewed app name > PE rules > folder >
+# built-in folder > legacy keyword fallbacks.
 # Title/tags/educational/canonical overrides merge folder < filename < app.
 
 EMBEDDED_CATALOG_DATA: Dict[str, Any] = {'version': 1,
@@ -1948,6 +1976,10 @@ def classify_with_source(rel_path: str, catalog: Catalog, page_title: str = "",
                          display_title: str = "") -> Tuple[str, str, str]:
     rel = normalize_path(rel_path).casefold()
     filename = Path(rel).name
+    # The dedicated Dice Games directory is authoritative, even when a
+    # filename, HTML title, or another ancestor suggests a different category.
+    if is_dice_games_directory(rel_path):
+        return (*DICE_GAME_CATEGORY, "dice-games-directory")
     folder_meta, file_meta, path_meta = catalog_parts(rel, catalog)
     if "category" in path_meta:
         return path_meta["category"], path_meta["subcategory"], "catalog-path"
