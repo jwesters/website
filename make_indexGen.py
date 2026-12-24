@@ -37,6 +37,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import codecs
 import collections
 import hashlib
 import json
@@ -1200,12 +1201,15 @@ class FileEntry:
     classification_source: str = "legacy-keyword"
     educational_override: bool | None = None
     canonical: bool = False
+    size: int | None = None
+    noindex: bool | None = None
 
 
 @dataclass
 class FolderNode:
     name: str
     rel_path: str
+    count: int = 0
     files: List[FileEntry] = field(default_factory=list)
     dirs: Dict[str, "FolderNode"] = field(default_factory=dict)
 
@@ -1229,12 +1233,12 @@ def href_for(rel_path: str) -> str:
     return quote(rel_path, safe="/")
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def normalize_path(s: str) -> str:
     return s.replace("\\", "/").strip("/")
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def normalize_ext(ext: str) -> str:
     e = ext.strip()
     if not e:
@@ -1250,7 +1254,7 @@ def safe_icon(icon: str) -> str:
     return icon.replace("\ufe0f", "")
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def split_camel_and_numbers(text: str) -> str:
     """Add spaces around acronyms, CamelCase, and letter/number boundaries."""
     text = ACRONYM_PATTERN.sub(lambda match: f" {ACRONYM_LOOKUP[match.group(0).casefold()]} ", text)
@@ -1261,7 +1265,7 @@ def split_camel_and_numbers(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def normalize_for_keyword_match(text: str) -> str:
     """Normalize paths and filenames for safer keyword matching."""
     text = normalize_path(split_camel_and_numbers(text)).casefold()
@@ -1304,50 +1308,51 @@ BROAD_CATEGORY_TOKENS = {
 }
 
 
-def keyword_matches(text: str, keyword: str, *, broad_keywords: set[str]) -> bool:
-    """Return True when a keyword safely matches text.
-
-    Most existing rules keep their historical substring behavior. Very short or
-    ambiguous keywords are matched only as normalized whole tokens/phrases so
-    they do not accidentally match inside unrelated words.
-    """
-    return _keyword_matches_cached(text, keyword, tuple(sorted(broad_keywords)))
+@lru_cache(maxsize=4096)
+def match_forms(text: str) -> tuple[str, str]:
+    normal = normalize_for_keyword_match(text)
+    return f" {normal} ", normal.replace(" ", "")
 
 
-@lru_cache(maxsize=None)
-def _keyword_matches_cached(text: str, keyword: str, broad_keywords: Tuple[str, ...]) -> bool:
+def prepare_rule(keyword: str, broad: set[str]) -> tuple[str, bool]:
     key = keyword.casefold().strip()
-    if not key:
-        return False
-
-    normalized_text = normalize_for_keyword_match(text)
-    normalized_key = normalize_for_keyword_match(key)
-    if not normalized_key:
-        return False
-
-    should_use_token_match = (
-        key in broad_keywords
-        or (len(normalized_key) <= 3 and " " not in normalized_key)
-    )
-
-    if should_use_token_match:
-        pattern = rf"(?<![a-z0-9]){re.escape(normalized_key)}(?![a-z0-9])"
-        return re.search(pattern, normalized_text) is not None
-
-    compact_text = normalized_text.replace(" ", "")
-    compact_key = normalized_key.replace(" ", "")
-    return normalized_key in normalized_text or compact_key in compact_text
+    normal = normalize_for_keyword_match(key)
+    # Normalized text has exactly one space between tokens. Padding both
+    # sides preserves whole-phrase boundaries without a regex per comparison.
+    whole = key in broad or (len(normal) <= 3 and " " not in normal)
+    if not normal:
+        return "", False
+    return (f" {normal} ", True) if whole else (normal.replace(" ", ""), False)
 
 
+def matches_rule(forms: tuple[str, str], rule: tuple[str, bool]) -> bool:
+    needle, whole = rule
+    return bool(needle) and needle in forms[0 if whole else 1]
 
 
-@lru_cache(maxsize=None)
+def keyword_matches(text: str, keyword: str, *, broad_keywords: set[str]) -> bool:
+    return matches_rule(match_forms(text), prepare_rule(keyword, broad_keywords))
+
+
+# Stable sorting preserves the original winner for equal-length matches.
+ORDERED_ICONS = [(key, prepare_rule(key, BROAD_ICON_KEYWORDS), icon)
+                 for key, icon in sorted(ICON_RULES, key=lambda item: -len(item[0]))]
+FILE_ICONS = [(rule, icon) for key, rule, icon in ORDERED_ICONS
+              if key not in {"index", "game", "play"}]
+ORDERED_FOLDERS = sorted(FOLDER_CATEGORY_PREFIXES, key=lambda rule: -len(rule[0]))
+MATCH_CATEGORIES = [
+    ([prepare_rule(token, BROAD_CATEGORY_TOKENS) for token in tokens], category, subcategory)
+    for tokens, category, subcategory in CATEGORY_RULES
+]
+
+
+@lru_cache(maxsize=4096)
 def app_name_key(text: str) -> str:
     """Compact, case-insensitive identity key; punctuation is immaterial."""
     return re.sub(r"[^a-z0-9]+", "", text.casefold())
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def is_dice_games_directory(rel_path: str) -> bool:
     """Match an exact ancestor folder, regardless of case or separators.
 
@@ -1363,7 +1368,7 @@ GENERIC_APP_NAMES = {"index", "home", "main", "app", "game", "untitled",
                      "untitleddocument", "welcome", "start", "default"}
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def app_name_keys(text: str) -> Tuple[str, ...]:
     """Match a full app name, a versionless name, or a title before a subtitle.
 
@@ -1403,7 +1408,7 @@ GENERIC_PARENT_KEYS = {
      "miscgames", "games", "dicegames", "apps", "website"}
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def app_identity_sources(rel_path: str, page_title: str = "",
                          display_title: str = "") -> Tuple[str, ...]:
     path = Path(normalize_path(rel_path))
@@ -1432,7 +1437,7 @@ def app_name_override(rel_path: str, page_title: str, display_title: str,
     return None
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def has_canada_term(text: str) -> bool:
     """Return True for Canada/Canadian terms in filenames or folder paths."""
     normalized = normalize_for_keyword_match(text)
@@ -1442,12 +1447,12 @@ def has_canada_term(text: str) -> bool:
     )
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def has_yahtzee_term(text: str) -> bool:
     """Return True for Yahtzee filenames or paths."""
     return keyword_matches(text, "yahtzee", broad_keywords=BROAD_ICON_KEYWORDS)
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def slugify(s: str) -> str:
     out = []
     for ch in s.lower():
@@ -1461,7 +1466,7 @@ def slugify(s: str) -> str:
     return slug.strip("-") or "section"
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def display_name(name: str, *, strip_extension: bool = False) -> str:
     base = Path(name).name
     override = DISPLAY_NAME_OVERRIDES.get(base.casefold())
@@ -1488,45 +1493,63 @@ def display_name(name: str, *, strip_extension: bool = False) -> str:
     return " ".join(words)
 
 
-class PageTitleParser(HTMLParser):
-    """Collect the text from the first HTML title element."""
+class HeadParser(HTMLParser):
+    """Collect both fields in one bounded read, ignoring body content."""
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.in_title = self.have_title = self.done = self.noindex = False
 
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.in_title = False
-        self.finished = False
-        self.parts: List[str] = []
-
-    def handle_starttag(self, tag: str, attrs: List[Tuple[str, str | None]]) -> None:
-        if not self.finished and tag.casefold() == "title":
+    def handle_starttag(self, tag, attrs):
+        if self.done:
+            return
+        if tag == "body":
+            self.done = True
+        elif tag == "title" and not self.have_title:
             self.in_title = True
+        elif tag == "meta":
+            values = dict(attrs)
+            if (values.get("name") or "").strip().casefold() in {"robots", "googlebot"}:
+                directives = re.split(r"[,\s]+", (values.get("content") or "").casefold())
+                if {"noindex", "none"}.intersection(directives):
+                    self.noindex = True
 
-    def handle_endtag(self, tag: str) -> None:
-        if self.in_title and tag.casefold() == "title":
+    def handle_endtag(self, tag):
+        if tag == "head":
+            self.done = True
+        elif tag == "title":
             self.in_title = False
-            self.finished = True
+            self.have_title = True
 
-    def handle_data(self, data: str) -> None:
-        if self.in_title:
+    def handle_data(self, data):
+        if self.in_title and not self.done:
             self.parts.append(data)
 
 
+def read_head(path: Path) -> tuple[str, bool]:
+    if path.suffix.casefold() not in {".html", ".htm"}:
+        return "", False
+    parser = HeadParser()
+    decoder = codecs.getincrementaldecoder("utf-8-sig")(errors="replace")
+    try:
+        with path.open("rb") as stream:
+            remaining = 512 * 1024
+            while remaining and not parser.done:
+                chunk = stream.read(min(8192, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                parser.feed(decoder.decode(chunk))
+            if not parser.done:
+                parser.feed(decoder.decode(b"", final=True))
+                parser.close()
+    except (OSError, ValueError, AssertionError):
+        pass
+    return re.sub(r"\s+", " ", "".join(parser.parts)).strip(), parser.noindex
+
+
 def html_page_title(path: Path) -> str:
-    """Read an HTML page's title without loading a large single-file app fully."""
-    try:
-        with path.open("rb") as html_file:
-            head = html_file.read(512 * 1024)
-    except OSError:
-        return ""
-
-    parser = PageTitleParser()
-    try:
-        parser.feed(head.decode("utf-8-sig", errors="replace"))
-        parser.close()
-    except Exception:
-        return ""
-
-    return re.sub(r"\s+", " ", "".join(parser.parts)).strip()
+    return read_head(path)[0]
 
 
 def title_for_path(path: Path) -> str:
@@ -1567,7 +1590,7 @@ def should_include_file(
         return False
     if not include_root_files and "/" not in rel:
         return False
-    if hide_all_index_html and lower_rel.endswith("/index.html"):
+    if hide_all_index_html and lower_fn == "index.html":
         return False
     if hide_root_index_html and lower_rel == "index.html":
         return False
@@ -1580,7 +1603,7 @@ def should_include_file(
 # Icons and categorization
 # ---------------------------------------------------------------------------
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def icon_for(name: str, is_dir: bool) -> str:
     base = Path(name).name
 
@@ -1597,16 +1620,15 @@ def icon_for(name: str, is_dir: bool) -> str:
     if base.casefold() in CUSTOM_ICONS_CASEFOLD:
         return safe_icon(CUSTOM_ICONS_CASEFOLD[base.casefold()])
 
-    low = name.casefold()
-    matches = [(key, icon) for key, icon in ICON_RULES if keyword_matches(low, key, broad_keywords=BROAD_ICON_KEYWORDS)]
-    if matches:
-        matches.sort(key=lambda item: len(item[0]), reverse=True)
-        return safe_icon(matches[0][1])
+    forms = match_forms(name.casefold())
+    for _, rule, icon in ORDERED_ICONS:
+        if matches_rule(forms, rule):
+            return safe_icon(icon)
 
     return DEFAULT_FOLDER_ICON if is_dir else DEFAULT_FILE_ICON
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def icon_for_file(rel_path: str, category: str, subcategory: str,
                   page_title: str = "", display_title: str = "") -> str:
     """Resolve a meaningful app icon, including folder-based index pages.
@@ -1652,14 +1674,11 @@ def icon_for_file(rel_path: str, category: str, subcategory: str,
 
     # Specific keywords outrank generic ones and generic index/home/game
     # labels never determine an icon. Keep the historical longest-match rule.
-    matches = [
-        (key, icon) for key, icon in ICON_RULES
-        if key not in {"index", "game", "play"}
-        and any(keyword_matches(t, key, broad_keywords=BROAD_ICON_KEYWORDS) for t in sources)
-    ]
-    if matches:
-        matches.sort(key=lambda item: len(item[0]), reverse=True)
-        return safe_icon(matches[0][1])
+    texts = [match_forms(t) for t in sources]
+    for rule, icon in FILE_ICONS:
+        for forms in texts:
+            if matches_rule(forms, rule):
+                return safe_icon(icon)
 
     return safe_icon(SUBCATEGORY_ICONS.get(
         subcategory, CATEGORY_ICONS.get(category, DEFAULT_FILE_ICON)
@@ -2008,18 +2027,19 @@ def classify_with_source(rel_path: str, catalog: Catalog, page_title: str = "",
     ):
         return "Art, Media & Creation", "Game Creation", "special-case"
     # Longest matching prefix wins; a parent folder cannot override its child.
-    for prefix, category, subcategory in sorted(FOLDER_CATEGORY_PREFIXES, key=lambda rule: -len(rule[0])):
+    for prefix, category, subcategory in ORDERED_FOLDERS:
         if rel.startswith(prefix):
             return category, subcategory, "built-in-folder"
-    for tokens, category, subcategory in CATEGORY_RULES:
-        if any(keyword_matches(rel, token, broad_keywords=BROAD_CATEGORY_TOKENS)
-               or keyword_matches(filename, token, broad_keywords=BROAD_CATEGORY_TOKENS)
-               for token in tokens):
-            return category, subcategory, "legacy-keyword"
+    # A filename is the final portion of the normalized relative path.
+    forms = match_forms(rel)
+    for rules, category, subcategory in MATCH_CATEGORIES:
+        for rule in rules:
+            if matches_rule(forms, rule):
+                return category, subcategory, "legacy-keyword"
     return "Other / Unsorted", "Other", "unclassified"
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=4096)
 def categorize_file(rel_path: str) -> Tuple[str, str]:
     """Classification using the Python-embedded rules and metadata."""
     category, subcategory, _ = classify_with_source(rel_path, builtin_catalog())
@@ -2065,15 +2085,17 @@ def iter_matching_files(
     hide_all_index_html: bool,
     hide_nsfw_anywhere: bool,
 ) -> Iterable[Path]:
-    exts_norm = [normalize_ext(e) for e in exts if normalize_ext(e)]
-    if not exts_norm:
-        exts_norm = [".html"]
-
+    exts_norm = {normalize_ext(e) for e in exts} - {""} or {".html"}
+    excluded = {d.casefold() for d in exclude_dirs}
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if not should_exclude_dir(d, exclude_dirs)]
-
+        dirnames[:] = [d for d in dirnames if d.casefold() not in excluded]
+        directory = Path(dirpath)
+        if directory == root and not include_root_files:
+            continue
         for filename in filenames:
-            path = Path(dirpath) / filename
+            if os.path.splitext(filename)[1].casefold() not in exts_norm:
+                continue
+            path = directory / filename
             if should_include_file(
                 path=path,
                 root=root,
@@ -2098,6 +2120,7 @@ def scan_files(
     recent_source: str = "filesystem",
     return_raw: bool = False,
     prefer_page_titles: bool = False,
+    outputs: Sequence[Path] = (),
 ) -> List[FileEntry]:
     entries: List[FileEntry] = []
     catalog = catalog or builtin_catalog()
@@ -2105,6 +2128,7 @@ def scan_files(
     if recent_source == "git" and not git_timestamps:
         print("Note: Git dates unavailable; falling back to filesystem dates.")
 
+    skip = {Path(os.path.abspath(p)) for p in outputs}
     for path in iter_matching_files(
         root=root,
         exts=exts,
@@ -2114,20 +2138,24 @@ def scan_files(
         hide_all_index_html=hide_all_index_html,
         hide_nsfw_anywhere=hide_nsfw_anywhere,
     ):
+        if path in skip:
+            continue
         rel = path.relative_to(root).as_posix()
         try:
             # Some extracted archives carry ZIP times ahead of the computer clock.
             # Cap those invalid future timestamps without changing the file itself.
-            mtime = min(path.stat().st_mtime, time.time())
+            stat = path.stat()
+            size = stat.st_size
+            mtime = min(stat.st_mtime, time.time())
         except OSError:
-            mtime = None
+            mtime = size = None
 
         meta = effective_metadata(rel, catalog)
         if meta.get("exclude", False):
             continue
         # Inspect HTML titles even when filename-based display titles are used.
         # The title reader is bounded to 512 KiB; PDFs and other formats use paths.
-        page_title = html_page_title(path) if path.suffix.casefold() in {".html", ".htm"} else ""
+        page_title, noindex = read_head(path)
         category, subcategory, method = classify_with_source(
             rel, catalog, page_title, meta.get("title", "")
         )
@@ -2147,7 +2175,7 @@ def scan_files(
                 icon=meta.get("icon") or icon_for_file(
                     rel, category, subcategory, page_title, meta.get("title", "")
                 ),
-                mtime=stamp,
+                mtime=stamp, size=size, noindex=noindex,
                 tags=tags_for(rel, subcategory, meta),
                 classification_source=method,
                 educational_override=meta.get("educational"),
@@ -2155,9 +2183,12 @@ def scan_files(
             )
         )
 
-    if not return_raw:
-        entries = deduplicate_entries(entries)
+    if return_raw:
+        return entries
+    return sorted_entries(deduplicate_entries(entries))
 
+
+def sorted_entries(entries: List[FileEntry]) -> List[FileEntry]:
     category_rank = {category: index for index, category in enumerate(CATEGORY_ORDER)}
     entries.sort(
         key=lambda item: (
@@ -2184,10 +2215,12 @@ def add_file_to_tree(tree: FolderNode, entry: FileEntry) -> None:
     parts = [p for p in normalize_path(entry.rel_path).split("/") if p]
     parts.pop()  # filename
     node = tree
+    node.count += 1
     accum = ""
     for dirname in parts:
         accum = f"{accum}/{dirname}" if accum else dirname
         node = get_or_create_dir(node, dirname, accum)
+        node.count += 1
     node.files.append(entry)
 
 
@@ -2195,28 +2228,8 @@ def build_folder_tree(entries: Sequence[FileEntry]) -> FolderNode:
     tree = FolderNode(name="", rel_path="")
     for entry in entries:
         add_file_to_tree(tree, entry)
-    prune_empty_dirs(tree)
     return tree
 
-
-def count_in_subtree(node: FolderNode) -> int:
-    total = len(node.files)
-    for child in node.dirs.values():
-        total += count_in_subtree(child)
-    return total
-
-
-def prune_empty_dirs(node: FolderNode) -> None:
-    for name in list(node.dirs.keys()):
-        child = node.dirs[name]
-        prune_empty_dirs(child)
-        if count_in_subtree(child) == 0:
-            del node.dirs[name]
-
-
-# ---------------------------------------------------------------------------
-# Recent files
-# ---------------------------------------------------------------------------
 
 def absolute_day_label(mtime: float) -> str:
     return datetime.fromtimestamp(mtime).strftime("%B %d, %Y")
@@ -2233,60 +2246,355 @@ def recent_entries(entries: Sequence[FileEntry], days: int) -> List[FileEntry]:
 # Page assets
 # ---------------------------------------------------------------------------
 
-INDEX_CSS = '  :root {\n    color-scheme: light;\n    --bg:#f4f6f8;\n    --panel:#ffffff;\n    --panel-soft:#fafbfc;\n    --border:#e4e8ee;\n    --text:#1f2937;\n    --muted:#667085;\n    --link:#0b66d0;\n    --accent:#2563eb;\n    --accent-soft:#eef5ff;\n    --shadow:0 8px 28px rgba(15, 23, 42, .08);\n    --radius:18px;\n  }\n  * { box-sizing:border-box; }\n  html { scroll-behavior:smooth; }\n  body { margin:0; font-family:Arial, sans-serif; color:var(--text); background:var(--bg); }\n  a { color:var(--link); text-decoration:none; }\n  a:hover { text-decoration:underline; }\n  .page { max-width:1500px; margin:0 auto; padding:24px; }\n  .hero {\n    background:linear-gradient(135deg, #ffffff, #f8fbff);\n    border:1px solid var(--border);\n    border-radius:24px;\n    box-shadow:var(--shadow);\n    padding:24px;\n    margin-bottom:20px;\n  }\n  .hero h1 { margin:0 0 8px; font-size:clamp(26px, 3vw, 38px); letter-spacing:-.03em; }\n  .hero p { margin:0; color:var(--muted); line-height:1.5; }\n  .hero .index-summary { line-height:1.25; }\n  .hero .ai-note { margin-top:0; }\n  .hero .ai-note a { font-weight:800; }\n  .pill-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }\n  .pill {\n    display:inline-flex; align-items:center; gap:6px;\n    padding:6px 10px; border:1px solid var(--border); border-radius:999px;\n    background:#fff; color:var(--muted); font-size:.92rem;\n  }\n  .layout {\n    display:grid;\n    grid-template-columns:300px minmax(0, 1fr);\n    grid-template-areas:"sidebar search" "sidebar content";\n    gap:20px;\n    align-items:start;\n  }\n  .layout-search { grid-area:search; }\n  .sidebar {\n    grid-area:sidebar;\n    position:sticky;\n    top:18px;\n    background:var(--panel);\n    border:1px solid var(--border);\n    border-radius:var(--radius);\n    box-shadow:var(--shadow);\n    padding:18px;\n  }\n  .sidebar h2 { margin:0 0 14px; font-size:18px; }\n  .sidebar-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:5px; }\n  .sidebar-list a { display:block; padding:8px 10px; border-radius:12px; color:var(--text); }\n  .sidebar-list a:hover { background:var(--accent-soft); color:var(--link); text-decoration:none; }\n  .content { grid-area:content; display:flex; flex-direction:column; gap:18px; }\n  .category-block {\n    background:var(--panel);\n    border:1px solid var(--border);\n    border-radius:var(--radius);\n    box-shadow:var(--shadow);\n    padding:18px;\n  }\n  .category-heading {\n    display:flex;\n    align-items:center;\n    gap:10px;\n    font-size:21px;\n    font-weight:800;\n    margin-bottom:14px;\n    letter-spacing:-.02em;\n  }\n  .subcategory-block {\n    border:1px solid var(--border);\n    border-radius:16px;\n    background:var(--panel-soft);\n    padding:14px;\n  }\n  .subcategory-block + .subcategory-block { margin-top:14px; }\n  .subcategory-block h3 { margin:0 0 10px; font-size:16px; }\n  .app-list { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }\n  .app-item {\n    min-width:0;\n    padding:10px 12px;\n    border-radius:12px;\n    background:#fff;\n    border:1px solid rgba(228,232,238,.75);\n  }\n  .app-item:hover { border-color:#cbd8e8; box-shadow:0 4px 16px rgba(15,23,42,.06); }\n  .app-item a { display:inline-flex; align-items:center; gap:4px; font-weight:700; color:var(--text); }\n  .app-item a:hover { color:var(--link); text-decoration:none; }\n  .app-title { overflow-wrap:anywhere; }\n  .path-note { display:block; margin-top:4px; color:var(--muted); font-size:.82rem; overflow-wrap:anywhere; }\n  .changed-note { display:inline-block; margin-left:8px; color:var(--muted); font-size:.88rem; }\n  .muted { color:var(--muted); font-weight:400; margin-left:4px; font-size:.92em; }\n  .icon { display:inline-block; width:24px; text-align:center; margin-right:2px; flex:0 0 auto; }\n  .new-badge {\n    display:inline-block;\n    margin-left:8px;\n    padding:2px 8px;\n    border-radius:999px;\n    background:#ffe7a8;\n    color:#7a5300;\n    font-size:.75rem;\n    font-weight:800;\n    vertical-align:middle;\n  }\n  .recent-empty, .section-note { margin:0 0 12px; color:var(--muted); line-height:1.45; }\n  .search-panel {\n    background:var(--panel);\n    border:1px solid var(--border);\n    border-radius:var(--radius);\n    box-shadow:var(--shadow);\n    padding:16px 18px;\n  }\n  .search-label { display:block; font-size:14px; font-weight:800; margin-bottom:8px; color:var(--muted); }\n  .search-input {\n    width:100%;\n    padding:12px 14px;\n    border:1px solid var(--border);\n    border-radius:12px;\n    font-size:16px;\n    background:#fff;\n    color:var(--text);\n  }\n  .search-input:focus {\n    outline:none;\n    border-color:#b9d4f5;\n    box-shadow:0 0 0 4px rgba(11, 102, 208, .10);\n  }\n  .search-help { margin-top:8px; color:var(--muted); font-size:.92em; }\n  .search-empty {\n    display:none;\n    background:var(--panel);\n    border:1px solid var(--border);\n    border-radius:var(--radius);\n    box-shadow:var(--shadow);\n    padding:18px;\n    color:var(--muted);\n  }\n  details {\n    margin:10px 0;\n    border:1px solid var(--border);\n    border-radius:14px;\n    background:var(--panel-soft);\n    overflow:hidden;\n  }\n  summary {\n    cursor:pointer;\n    padding:12px 14px;\n    font-weight:800;\n    user-select:none;\n    list-style:none;\n  }\n  summary::-webkit-details-marker { display:none; }\n  summary::before { content:"▸"; display:inline-block; width:18px; color:#666; }\n  details[open] summary::before { content:"▾"; }\n  .nested { padding:0 12px 12px 18px; }\n  .folder-list { padding:10px 0; }\n  .footer { margin-top:18px; color:var(--muted); font-size:.95em; }\n  .last-updated { margin-bottom:0; }\n  .footer a { font-weight:800; }\n  @media (max-width: 980px) {\n    .page { padding:14px; }\n    .layout {\n      grid-template-columns:1fr;\n      grid-template-areas:"search" "sidebar" "content";\n    }\n    .sidebar { position:static; }\n  }'
+INDEX_CSS = r"""  :root {
+    color-scheme: light;
+    --bg:#f4f6f8;
+    --panel:#ffffff;
+    --panel-soft:#fafbfc;
+    --border:#e4e8ee;
+    --text:#1f2937;
+    --muted:#667085;
+    --link:#0b66d0;
+    --accent:#2563eb;
+    --accent-soft:#eef5ff;
+    --shadow:0 8px 28px rgba(15, 23, 42, .08);
+    --radius:18px;
+  }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; font-family:Arial, sans-serif; color:var(--text); background:var(--bg); }
+  a { color:var(--link); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .page { max-width:1500px; margin:0 auto; padding:24px; }
+  .hero {
+    background:linear-gradient(135deg, #ffffff, #f8fbff);
+    border:1px solid var(--border);
+    border-radius:24px;
+    box-shadow:var(--shadow);
+    padding:24px;
+    margin-bottom:20px;
+  }
+  .hero h1 { margin:0 0 8px; font-size:clamp(26px, 3vw, 38px); letter-spacing:-.03em; }
+  .hero p { margin:0; color:var(--muted); line-height:1.5; }
+  .hero .index-summary { line-height:1.25; }
+  .hero .ai-note { margin-top:0; }
+  .hero .ai-note a { font-weight:800; }
+  .pill-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+  .pill {
+    display:inline-flex; align-items:center; gap:6px;
+    padding:6px 10px; border:1px solid var(--border); border-radius:999px;
+    background:#fff; color:var(--muted); font-size:.92rem;
+  }
+  .layout {
+    display:grid;
+    grid-template-columns:300px minmax(0, 1fr);
+    grid-template-areas:"sidebar search" "sidebar content";
+    gap:20px;
+    align-items:start;
+  }
+  .layout-search { grid-area:search; }
+  .sidebar {
+    grid-area:sidebar;
+    position:sticky;
+    top:18px;
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    box-shadow:var(--shadow);
+    padding:18px;
+  }
+  .sidebar h2 { margin:0 0 14px; font-size:18px; }
+  .sidebar-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:5px; }
+  .sidebar-list a { display:block; padding:8px 10px; border-radius:12px; color:var(--text); }
+  .sidebar-list a:hover { background:var(--accent-soft); color:var(--link); text-decoration:none; }
+  .content { grid-area:content; display:flex; flex-direction:column; gap:18px; }
+  .category-block {
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    box-shadow:var(--shadow);
+    padding:18px;
+  }
+  .category-heading {
+    display:flex;
+    align-items:center;
+    gap:10px;
+    font-size:21px;
+    font-weight:800;
+    margin-bottom:14px;
+    letter-spacing:-.02em;
+  }
+  [hidden] { display:none !important; }
+  @media screen {
+    body:not(.filtering) .subcategory-block {
+      content-visibility:auto;
+      contain-intrinsic-height:auto var(--estimate);
+    }
+  }
+  .subcategory-block {
+    border:1px solid var(--border);
+    border-radius:16px;
+    background:var(--panel-soft);
+    padding:14px;
+  }
+  .subcategory-block + .subcategory-block { margin-top:14px; }
+  .subcategory-block h3 { margin:0 0 10px; font-size:16px; }
+  .app-list { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
+  .app-item {
+    min-width:0;
+    padding:10px 12px;
+    border-radius:12px;
+    background:#fff;
+    border:1px solid rgba(228,232,238,.75);
+  }
+  .app-item:hover { border-color:#cbd8e8; box-shadow:0 4px 16px rgba(15,23,42,.06); }
+  .app-item a { display:inline-flex; align-items:center; gap:4px; font-weight:700; color:var(--text); }
+  .app-item a:hover { color:var(--link); text-decoration:none; }
+  .app-title { overflow-wrap:anywhere; }
+  .path-note { display:block; margin-top:4px; color:var(--muted); font-size:.82rem; overflow-wrap:anywhere; }
+  .changed-note { display:inline-block; margin-left:8px; color:var(--muted); font-size:.88rem; }
+  .muted { color:var(--muted); font-weight:400; margin-left:4px; font-size:.92em; }
+  .icon { display:inline-block; width:24px; text-align:center; margin-right:2px; flex:0 0 auto; }
+  .new-badge {
+    display:inline-block;
+    margin-left:8px;
+    padding:2px 8px;
+    border-radius:999px;
+    background:#ffe7a8;
+    color:#7a5300;
+    font-size:.75rem;
+    font-weight:800;
+    vertical-align:middle;
+  }
+  .recent-empty, .section-note { margin:0 0 12px; color:var(--muted); line-height:1.45; }
+  .search-panel {
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    box-shadow:var(--shadow);
+    padding:16px 18px;
+  }
+  .search-label { display:block; font-size:14px; font-weight:800; margin-bottom:8px; color:var(--muted); }
+  .search-input {
+    width:100%;
+    padding:12px 14px;
+    border:1px solid var(--border);
+    border-radius:12px;
+    font-size:16px;
+    background:#fff;
+    color:var(--text);
+  }
+  .search-input:focus {
+    outline:none;
+    border-color:#b9d4f5;
+    box-shadow:0 0 0 4px rgba(11, 102, 208, .10);
+  }
+  .search-help { margin-top:8px; color:var(--muted); font-size:.92em; }
+  .search-empty {
+    display:none;
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    box-shadow:var(--shadow);
+    padding:18px;
+    color:var(--muted);
+  }
+  details {
+    margin:10px 0;
+    border:1px solid var(--border);
+    border-radius:14px;
+    background:var(--panel-soft);
+    overflow:hidden;
+  }
+  summary {
+    cursor:pointer;
+    padding:12px 14px;
+    font-weight:800;
+    user-select:none;
+    list-style:none;
+  }
+  summary::-webkit-details-marker { display:none; }
+  summary::before { content:"▸"; display:inline-block; width:18px; color:#666; }
+  details[open] summary::before { content:"▾"; }
+  .nested { padding:0 12px 12px 18px; }
+  .folder-list { padding:10px 0; }
+  .footer { margin-top:18px; color:var(--muted); font-size:.95em; }
+  .last-updated { margin-bottom:0; }
+  .footer a { font-weight:800; }
+  @media (max-width: 980px) {
+    .page { padding:14px; }
+    .layout {
+      grid-template-columns:1fr;
+      grid-template-areas:"search" "sidebar" "content";
+    }
+    .sidebar { position:static; }
+  }"""
 
-INDEX_JS = '(function () {\n  const input = document.getElementById(\'site-search\');\n  const empty = document.getElementById(\'search-empty\');\n  if (!input) return;\n\n  function norm(s) {\n    return (s || \'\').toLowerCase().trim();\n  }\n\n  function isVisible(el) {\n    return !!el && el.style.display !== \'none\';\n  }\n\n  function formatLongDate(date) {\n    return date.toLocaleDateString(undefined, { year: \'numeric\', month: \'long\', day: \'numeric\' });\n  }\n\n  function updateChangedNotes() {\n    // The generator provides real timestamps, not date-only strings.\n    // Convert the exact same instants used for sorting into each viewer\'s local time.\n    const now = new Date();\n    const todayDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());\n    const millisPerDay = 86400000;\n\n    document.querySelectorAll(\'.changed-note[data-changed-epoch]\').forEach((note) => {\n      const seconds = Number(note.dataset.changedEpoch);\n      if (!Number.isFinite(seconds) || seconds <= 0) return;\n\n      const parsed = new Date(seconds * 1000);\n      if (Number.isNaN(parsed.getTime())) return;\n      // Future timestamps can occur in archives; never show "tomorrow".\n      const changed = parsed > now ? now : parsed;\n      const changedDay = Date.UTC(changed.getFullYear(), changed.getMonth(), changed.getDate());\n      const diffDays = Math.round((todayDay - changedDay) / millisPerDay);\n\n      let label = formatLongDate(changed);\n      if (diffDays === 0) label = \'Today\';\n      else if (diffDays === 1) label = \'Yesterday\';\n      else if (diffDays > 1) label = `${diffDays} days ago`;\n\n      note.textContent = label;\n      note.title = `Changed ${formatLongDate(changed)} at ${changed.toLocaleTimeString(undefined, { hour: \'numeric\', minute: \'2-digit\' })}`;\n    });\n  }\n\n  function applySearch() {\n    const q = norm(input.value);\n    const appItems = Array.from(document.querySelectorAll(\'.app-item\'));\n    const visiblePaths = new Set();\n\n    appItems.forEach((item) => {\n      const haystack = item.dataset.search || norm(item.textContent);\n      const match = !q || haystack.includes(q);\n      item.style.display = match ? \'\' : \'none\';\n      if (match && item.dataset.path) visiblePaths.add(item.dataset.path);\n    });\n\n    Array.from(document.querySelectorAll(\'.subcategory-block\')).forEach((block) => {\n      const show = !!block.querySelector(\'.app-item:not([style*="display: none"])\');\n      block.style.display = show ? \'\' : \'none\';\n    });\n\n    Array.from(document.querySelectorAll(\'.searchable-category\')).forEach((section) => {\n      const show = !!section.querySelector(\'.app-item:not([style*="display: none"]), .subcategory-block:not([style*="display: none"])\');\n      section.style.display = show ? \'\' : \'none\';\n    });\n\n    Array.from(document.querySelectorAll(\'details.dir-block\')).reverse().forEach((details) => {\n      const show = !q ||\n        !!details.querySelector(\'.app-item:not([style*="display: none"])\') ||\n        Array.from(details.querySelectorAll(\':scope > .nested > details.dir-block\')).some(isVisible);\n      details.style.display = show ? \'\' : \'none\';\n      if (q && show) details.open = true;\n    });\n\n    const folderView = document.querySelector(\'.folder-view-section\');\n    if (folderView) {\n      const show = !q || !!folderView.querySelector(\'.app-item:not([style*="display: none"]), details.dir-block:not([style*="display: none"])\');\n      folderView.style.display = show ? \'\' : \'none\';\n    }\n\n    Array.from(document.querySelectorAll(\'.sidebar-list li\')).forEach((li) => {\n      const href = li.querySelector(\'a\')?.getAttribute(\'href\');\n      if (!href || !href.startsWith(\'#\')) {\n        li.style.display = \'\';\n        return;\n      }\n      const target = document.querySelector(href);\n      li.style.display = (!q || isVisible(target)) ? \'\' : \'none\';\n    });\n\n    empty.style.display = q && visiblePaths.size === 0 ? \'block\' : \'none\';\n  }\n\n  updateChangedNotes();\n  input.addEventListener(\'input\', applySearch);\n})();'
+INDEX_JS = r"""(() => {
+  const byId = id => document.getElementById(id);
+  const input = byId('site-search');
+  const folder = byId('folder-view');
+  const recent = byId('recently-changed');
+  const [tree, changes] = JSON.parse(byId('index-data').textContent);
+  const cards = Array.from(document.querySelectorAll('.subcategory-block .app-item'));
+  const make = (tag, cls, text) => {
+    const el = document.createElement(tag);
+    el.className = cls;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  };
+  function show(el, visible) {
+    if (el.hidden === visible) el.hidden = !visible;
+  }
+  const copy = id => {
+    const el = cards[id].cloneNode(true);
+    el.hidden = false;
+    el.removeAttribute('data-tags');
+    return el;
+  };
+  const recentCards = [];
+  if (changes.length) {
+    const date = new Intl.DateTimeFormat(undefined, {dateStyle:'long'});
+    const time = new Intl.DateTimeFormat(undefined, {hour:'numeric',minute:'2-digit'});
+    const day = d => Date.UTC(d.getFullYear(),d.getMonth(),d.getDate());
+    const now = new Date();
+    const list = make('ul','app-list recent-list');
+    for (const [id, ms] of changes) {
+      const d = new Date(Math.min(ms, now.getTime()));
+      const age = (day(now) - day(d)) / 86400000;
+      const item = copy(id);
+      item.classList.add('recent-item');
+      item.querySelector('.new-badge')?.remove();
+      const note = make('span','changed-note', age === 0 ? 'Today' : age === 1 ? 'Yesterday' : age + ' days ago');
+      note.title = 'Changed ' + date.format(d) + ' at ' + time.format(d);
+      item.append(note);
+      list.append(item);
+      recentCards.push([id,item]);
+    }
+    recent.append(list);
+  }
+
+  // Only mount a branch when opened or when it contains a search match.
+  let matches = null;
+  function branch([icon,label,count,files,children,root]) {
+    let box;
+    function header() {
+      if (box) return box;
+      box = make('details','dir-block');
+      const summary = make('summary','');
+      summary.append(make('span','icon',icon),label+' ',make('span','muted','('+count+')'));
+      box.append(summary);
+      box.addEventListener('toggle', () => { if (box.open) mount(); });
+      if (root) { box.open = true; mount(); }
+      return box;
+    }
+    let nested;
+    const rows = [];
+    function mount() {
+      if (nested) return;
+      nested = make('div','nested');
+      for (const child of branches) nested.append(child.header());
+      if (files.length) {
+        const list = make('ul','app-list folder-list');
+        for (const id of files) {
+          const row = copy(id);
+          rows.push([id,row]);
+          list.append(row);
+        }
+        nested.append(list);
+      }
+      box.append(nested);
+    }
+    const branches = children.map(branch);
+    let wasOpen = !!root;
+    function filter(first) {
+      if (first) wasOpen = !!box?.open;
+      let visible = !matches || files.some(id => matches[id]);
+      for (const child of branches) if (child.filter(first)) visible = true;
+      if (!box && !matches) return visible;
+      header();
+      if (matches && visible) mount();
+      show(box,visible);
+      box.open = matches ? visible : wasOpen;
+      for (const [id,row] of rows) show(row,!matches || matches[id]);
+      return visible;
+    }
+    return {header,filter};
+  }
+  const folders = tree.map(branch);
+  for (const entry of folders) folder.append(entry.header());
+
+  // Build the search strings on first input, using the static links and headings.
+  const links = Array.from(document.querySelectorAll('.sidebar-list a'), a => [a.parentElement,byId(a.hash.slice(1))]);
+  let index;
+  function prepare(card) {
+    const sub = card.closest('.subcategory-block');
+    const cat = sub.parentElement;
+    const path = decodeURIComponent(card.querySelector('a').getAttribute('href'));
+    const title = card.querySelector('.app-title').textContent;
+    const heading = cat.querySelector('.category-heading').children[1].textContent;
+    const group = sub.querySelector('h3').firstChild.textContent.trim();
+    const text = [title,path.split('/').pop(),path,heading,group,card.dataset.tags || ''].join(' ').toLowerCase();
+    return {text,sub,cat};
+  }
+  let frame, previous = '';
+  function search() {
+    const q = input.value.trim().toLowerCase();
+    if (q === previous) return;
+    if (!index) index = cards.map(prepare);
+    const first = !previous;
+    previous = q;
+    document.body.classList.toggle('filtering',!!q);
+    const visible = new Set();
+    matches = q ? index.map(row => row.text.includes(q)) : null;
+    for (const [id,row] of index.entries()) {
+      const hit = !matches || matches[id];
+      show(cards[id],hit);
+      if (hit) { visible.add(row.sub); visible.add(row.cat); }
+    }
+    for (const el of sections) show(el,!q || visible.has(el));
+    for (const [id,row] of recentCards) show(row,!matches || matches[id]);
+    show(recent,!matches || recentCards.some(([id]) => matches[id]));
+    for (const dir of folders) dir.filter(first);
+    if (folder) show(folder,!q || visible.size > 0);
+    for (const [li,target] of links) show(li,!target || !target.hidden);
+    byId('search-empty').style.display = q && !visible.size ? 'block' : 'none';
+  }
+  const sections = document.querySelectorAll('.subcategory-block,.searchable-category:not(.recent-section)');
+  input.addEventListener('input', () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(search);
+  });
+  window.addEventListener('pageshow',search);
+})();
+"""
 
 
-# ---------------------------------------------------------------------------
-# Rendering
-# ---------------------------------------------------------------------------
+def compact_asset(source: str) -> str:
+    # The embedded assets use full-line comments and no multiline strings.
+    return "".join(line.strip() for line in source.splitlines()
+                   if not line.lstrip().startswith("//"))
 
-def render_app_item(entry: FileEntry, recent_paths: set[str], show_path: bool = False) -> str:
+
+def render_app_item(entry: FileEntry, recent_paths: set[str]) -> str:
     badge = '<span class="new-badge">RECENT</span>' if entry.rel_path in recent_paths else ""
-    path_note = f'<span class="path-note">{esc(entry.rel_path)}</span>' if show_path else ""
-    title = entry.title
-    search_text = f"{title} {entry.name} {entry.rel_path} {entry.category} {entry.subcategory} {' '.join(entry.tags)}"
+    tags = f' data-tags="{esc(" ".join(entry.tags))}"' if entry.tags else ""
     return (
-        f'<li class="app-item" data-path="{esc(entry.rel_path)}" data-search="{esc(search_text.casefold())}">'
+        f'<li class="app-item"{tags}>'
         f'<a href="{esc(href_for(entry.rel_path))}" target="_blank" rel="noopener noreferrer">'
         f'<span class="icon">{esc(entry.icon)}</span>'
-        f'<span class="app-title">{esc(title)}</span>'
-        f'</a>'
-        f'{badge}{path_note}'
-        f'</li>'
+        f'<span class="app-title">{esc(entry.title)}</span></a>{badge}</li>'
     )
 
 
 def render_recent_section(recent: Sequence[FileEntry], recent_days: int) -> str:
-    if not recent:
-        return (
-            '<section class="category-block recent-section searchable-category" id="recently-changed">'
-            '<div class="category-heading"><span class="icon">🕒</span><span>Recent Changes</span></div>'
-            f'<p class="recent-empty">No files were added or changed in the last {recent_days} days.</p>'
-            '</section>'
-        )
-
-    items = []
-    for entry in recent:
-        changed_abs = absolute_day_label(entry.mtime or 0)
-        changed_epoch = entry.mtime or 0
-        title = entry.title
-        search_text = f"{title} {entry.name} {entry.rel_path} {entry.category} {entry.subcategory} {' '.join(entry.tags)}"
-        items.append(
-            f'<li class="app-item recent-item" data-path="{esc(entry.rel_path)}" data-search="{esc(search_text.casefold())}">'
-            f'<a href="{esc(href_for(entry.rel_path))}" target="_blank" rel="noopener noreferrer">'
-            f'<span class="icon">{esc(entry.icon)}</span><span class="app-title">{esc(title)}</span></a>'
-            f'<span class="changed-note" data-changed-epoch="{changed_epoch:.3f}" title="Changed {esc(changed_abs)}">{esc(changed_abs)}</span>'
-            '</li>'
-        )
-
+    message = "" if recent else (
+        f'<p class="recent-empty">No files were added or changed in the last {recent_days} days.</p>'
+    )
     return (
         '<section class="category-block recent-section searchable-category" id="recently-changed">'
         '<div class="category-heading"><span class="icon">🕒</span><span>Recent Changes</span></div>'
-        '<ul class="app-list recent-list">'
-        + "\n".join(items)
-        + '</ul></section>'
+        + message + '</section>'
     )
 
 
@@ -2297,10 +2605,7 @@ def group_entries(entries: Sequence[FileEntry]) -> Dict[str, Dict[str, List[File
         grouped.setdefault(entry.category, {})
         grouped[entry.category].setdefault(entry.subcategory, []).append(entry)
 
-    for subgroups in grouped.values():
-        for items in subgroups.values():
-            items.sort(key=lambda item: item.title.casefold())
-
+    # The input already follows category, subcategory, title and path order.
     return grouped
 
 
@@ -2331,8 +2636,7 @@ def render_sidebar(entries: Sequence[FileEntry], recent_count: int, include_fold
     return '<ul class="sidebar-list">' + "\n".join(links) + '</ul>'
 
 
-def render_category_sections(entries: Sequence[FileEntry], recent_paths: set[str]) -> str:
-    grouped = group_entries(entries)
+def render_category_sections(grouped: Dict[str, Dict[str, List[FileEntry]]], recent_paths: set[str]) -> str:
     sections: List[str] = []
 
     for category in CATEGORY_ORDER:
@@ -2346,9 +2650,9 @@ def render_category_sections(entries: Sequence[FileEntry], recent_paths: set[str
 
         for subcategory in sorted(subgroups.keys(), key=lambda s: s.casefold()):
             items = subgroups[subcategory]
-            item_html = "\n".join(render_app_item(entry, recent_paths) for entry in items)
+            item_html = "".join(render_app_item(entry, recent_paths) for entry in items)
             subcategory_html.append(
-                f'<section class="subcategory-block" data-subcategory="{esc(subcategory.casefold())}">'
+                f'<section class="subcategory-block" style="--estimate:{20 + 50*len(items)}px">'
                 f'<h3>{esc(subcategory)} <span class="muted">({len(items)})</span></h3>'
                 f'<ul class="app-list">{item_html}</ul>'
                 f'</section>'
@@ -2358,65 +2662,37 @@ def render_category_sections(entries: Sequence[FileEntry], recent_paths: set[str
             f'<section class="category-block searchable-category" id="{esc(slugify(category))}">'
             f'<div class="category-heading"><span class="icon">{esc(category_icon)}</span>'
             f'<span>{esc(category)}</span><span class="muted">({category_count})</span></div>'
-            + "\n".join(subcategory_html)
+            + "".join(subcategory_html)
             + '</section>'
         )
 
-    return "\n".join(sections)
+    return "".join(sections)
 
 
-def render_folder_files(files: List[FileEntry], recent_paths: set[str]) -> str:
-    files_sorted = sorted(files, key=lambda item: item.title.casefold())
-    items = [render_app_item(entry, recent_paths, show_path=False) for entry in files_sorted]
-    return '<ul class="app-list folder-list">' + "\n".join(items) + '</ul>'
-
-
-def render_folder_dir(node: FolderNode, recent_paths: set[str], open_by_default: bool = False) -> str:
-    children: List[str] = []
-    for dirname in sorted(node.dirs.keys(), key=lambda s: s.casefold()):
-        children.append(render_folder_dir(node.dirs[dirname], recent_paths, open_by_default=False))
-
-    files_html = render_folder_files(node.files, recent_paths) if node.files else ""
-    nested_html = "\n".join(children + ([files_html] if files_html else []))
-    open_attr = " open" if open_by_default else ""
-    count = count_in_subtree(node)
-    icon = icon_for(node.name, True)
-
-    label = display_name(node.name)
-    return (
-        f'<details class="dir-block"{open_attr}>'
-        f'<summary><span class="icon">{esc(icon)}</span>{esc(label)} <span class="muted">({count})</span></summary>'
-        f'<div class="nested">{nested_html}</div>'
-        f'</details>'
-    )
-
-
-def render_folder_view(entries: Sequence[FileEntry], recent_paths: set[str], include_folder_view: bool) -> str:
-    if not include_folder_view:
-        return ""
-
+def folder_data(entries: Sequence[FileEntry], ids: Dict[str, int]) -> list:
+    """Store only folder labels, counts and references to static cards."""
     tree = build_folder_tree(entries)
-    folders = []
-    for dirname in sorted(tree.dirs.keys(), key=lambda s: s.casefold()):
-        folders.append(render_folder_dir(tree.dirs[dirname], recent_paths, open_by_default=False))
 
-    root_files_html = ""
+    def files(node):
+        return [ids[e.rel_path] for e in sorted(node.files, key=lambda e: e.title.casefold())]
+
+    def children(node):
+        return [[icon_for(child.name, True), display_name(child.name), child.count,
+                 files(child), children(child)]
+                for child in sorted(node.dirs.values(), key=lambda d: d.name.casefold())]
+
+    result = children(tree)
     if tree.files:
-        root_files_html = (
-            '<details class="dir-block" open>'
-            f'<summary><span class="icon">🏠</span>Root Files <span class="muted">({len(tree.files)})</span></summary>'
-            f'<div class="nested">{render_folder_files(tree.files, recent_paths)}</div>'
-            '</details>'
-        )
+        result.insert(0, ["🏠", "Root Files", len(tree.files), files(tree), [], True])
+    return result
 
-    return (
-        '<section class="category-block folder-view-section" id="folder-view">'
-        '<div class="category-heading"><span class="icon">🗂</span><span>Repository Folder View</span></div>'
-        '<p class="section-note">This maintenance view keeps the original folder structure, but the main list above is grouped by app purpose.</p>'
-        + root_files_html
-        + "\n".join(folders)
-        + '</section>'
-    )
+
+FOLDER_VIEW = (
+    '<section class="category-block folder-view-section" id="folder-view">'
+    '<div class="category-heading"><span class="icon">🗂</span><span>Repository Folder View</span></div>'
+    '<p class="section-note">This maintenance view keeps the original folder structure, but the main list above is grouped by app purpose.</p>'
+    '</section>'
+)
 
 
 def render_page(
@@ -2426,6 +2702,10 @@ def render_page(
     title: str = "jwesters website",
     intro: str | None = None,
 ) -> str:
+    # Numeric card references must follow the exact rendered order.
+    groups = group_entries(entries)
+    entries = [item for cat in CATEGORY_ORDER for key in sorted(groups[cat], key=str.casefold)
+               for item in groups[cat][key]]
     now = datetime.now()
     formatted = now.strftime("%B %d, %Y at %I:%M %p")
     generated_date_iso = now.date().isoformat()
@@ -2438,8 +2718,13 @@ def render_page(
 
     sidebar_html = render_sidebar(entries, recent_count=len(recent), include_folder_view=include_folder_view)
     recent_html = render_recent_section(recent, recent_days)
-    category_html = render_category_sections(entries, recent_paths)
-    folder_html = render_folder_view(entries, recent_paths, include_folder_view)
+    category_html = render_category_sections(groups, recent_paths)
+    folder_html = FOLDER_VIEW if include_folder_view else ""
+    ids = {entry.rel_path: i for i, entry in enumerate(entries)}
+    folders = folder_data(entries, ids) if include_folder_view else []
+    changes = [[ids[e.rel_path], round(e.mtime * 1000)] for e in recent]
+    # Escape HTML delimiters so filenames cannot terminate the JSON script.
+    data = json.dumps([folders, changes], ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
 
     return f'''<!DOCTYPE html>
 <html lang="en">
@@ -2449,8 +2734,9 @@ def render_page(
 <meta name="google-site-verification" content="SBtRtL4U9h1--pGC9ClZ9FYoPDZgBFoah6SZm6kX39g" />
 <title>{esc(title)}</title>
 <style>
-{INDEX_CSS}
+{compact_asset(INDEX_CSS)}
 </style>
+<noscript><style>.layout-search,.folder-view-section,.recent-section,.sidebar-list a[href="#folder-view"],.sidebar-list a[href="#recently-changed"]{{display:none}}</style></noscript>
 </head>
 <body data-generated-date="{esc(generated_date_iso)}">
   <div class="page">
@@ -2486,8 +2772,9 @@ def render_page(
     </div>
   </div>
 
+<script type="application/json" id="index-data">{data}</script>
 <script>
-{INDEX_JS}
+{compact_asset(INDEX_JS)}
 </script>
 </body>
 </html>
@@ -2543,7 +2830,8 @@ def find_identical_files(root: Path, entries: Sequence[FileEntry]) -> List[List[
     same_size: Dict[int, List[FileEntry]] = collections.defaultdict(list)
     for entry in entries:
         try:
-            same_size[(root / entry.rel_path).stat().st_size].append(entry)
+            size = entry.size if entry.size is not None else (root / entry.rel_path).stat().st_size
+            same_size[size].append(entry)
         except OSError:
             pass
     identical: List[List[str]] = []
@@ -2707,39 +2995,8 @@ def site_url(value: str) -> str:
     return value.rstrip("/") + "/"
 
 
-class RobotsMetaParser(HTMLParser):
-    """Detect explicit noindex directives in the HTML metadata."""
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.noindex = False
-        self.head_done = False
-
-    def handle_starttag(self, tag: str, attrs: List[Tuple[str, str | None]]) -> None:
-        if tag == "body":
-            self.head_done = True
-        if self.head_done or tag != "meta":
-            return
-        values = dict(attrs)
-        if (values.get("name") or "").casefold().strip() in {"robots", "googlebot"}:
-            directives = re.split(r"[,\s]+", (values.get("content") or "").casefold())
-            self.noindex = self.noindex or bool({"noindex", "none"}.intersection(directives))
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "head":
-            self.head_done = True
-
-
 def explicitly_noindex(path: Path) -> bool:
-    if path.suffix.casefold() not in {".html", ".htm"}:
-        return False
-    parser = RobotsMetaParser()
-    try:
-        # Read a page's metadata only; many of these apps are large single HTML files.
-        with path.open("rb") as stream:
-            parser.feed(stream.read(512 * 1024).decode("utf-8-sig", errors="replace"))
-        return parser.noindex
-    except (OSError, ValueError):
-        return False
+    return read_head(path)[1]
 
 
 def reliable_git_dates(root: Path) -> Dict[str, float]:
@@ -2775,21 +3032,22 @@ def write_sitemap(
     in_ci = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
     urls: Dict[str, float | None] = {}
 
-    def add_page(path: Path, stamp: float | None = None, generated: bool = False) -> None:
+    def add_page(path: Path, stamp: float | None = None, generated: bool = False,
+                 noindex: bool | None = None) -> None:
         try:
             rel_path = path.absolute().relative_to(root).as_posix()
             path.resolve().relative_to(root)
         except ValueError:
             return  # Never publish a URL for an output or symlink outside the site.
         if (not path.is_file() or path.suffix.casefold() not in {".html", ".htm", ".pdf"}
-                or explicitly_noindex(path)):
+                or (explicitly_noindex(path) if noindex is None else noindex)):
             return
         # A real commit date is preferable; omit uncertain checkout dates in Actions.
         modified = None if generated else dates.get(rel_path.casefold(), None if in_ci else stamp)
         urls[sitemap_page_url(base_url, rel_path)] = modified
 
     for entry in entries:
-        add_page(root / entry.rel_path, entry.mtime)
+        add_page(root / entry.rel_path, entry.mtime, noindex=entry.noindex)
 
     # The home page is normally excluded from the file scan, but belongs in the sitemap.
     if (root / "index.html").is_file():
@@ -2848,6 +3106,7 @@ def main() -> int:
     parser.add_argument("--no-robots", action="store_true", help=argparse.SUPPRESS)
 
     args = parser.parse_args()
+    started = time.perf_counter()
 
     root = Path(args.root).expanduser().resolve()
     if not root.exists() or not root.is_dir():
@@ -2872,15 +3131,14 @@ def main() -> int:
         recent_source=args.recent_source,
         return_raw=True,
         prefer_page_titles=args.prefer_page_titles,
+        outputs=[root / args.out, root / args.edu_out],
     )
-    entries = deduplicate_entries(raw_entries)
-    # Preserve stable category > subcategory > title ordering after deduplication.
-    category_rank = {category: n for n, category in enumerate(CATEGORY_ORDER)}
-    entries.sort(key=lambda e: (category_rank.get(e.category, 999), e.subcategory.casefold(),
-                                e.title.casefold(), e.rel_path.casefold()))
-    audit = audit_entries(root, raw_entries, entries, catalog, args.recent_source)
-    print_audit(audit)
-    issues_found = audit_has_problems(audit)
+    entries = sorted_entries(deduplicate_entries(raw_entries))
+    issues_found = False
+    if not args.no_audit or args.strict_audit or args.audit_only:
+        audit = audit_entries(root, raw_entries, entries, catalog, args.recent_source)
+        print_audit(audit)
+        issues_found = audit_has_problems(audit)
     if not args.no_audit:
         audit_path = root / args.audit_out
         if issues_found:
@@ -2928,6 +3186,7 @@ def main() -> int:
         sitemap_count = write_sitemap(root, entries, generated_paths, args.site_url)
         print(f"Wrote: {root / 'sitemap.xml'} ({sitemap_count} URLs)")
 
+    print(f"Scanned {len(raw_entries)} files in {time.perf_counter() - started:.2f} seconds total.")
     if args.strict_audit and issues_found:
         return 2
     return 0
