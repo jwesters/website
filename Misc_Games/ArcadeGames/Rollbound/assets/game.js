@@ -20,7 +20,7 @@ const modeNames={campaign:'Campaign',trial:'Time Trial',endless:'Endless',daily:
 const themeName=s=>s==='sky'?'Floating islands':s==='snow'?'Snowy peaks':cap(s);
 let renderer=null;try{renderer=window.RollboundRenderer.webgl($('view'));}catch(e){console.warn('WebGL unavailable; activating compatibility view.',e);}
 if(!renderer){$('view').hidden=true;$('fallback').hidden=false;renderer=window.RollboundRenderer.fallback($('fallback'));}
-let track=T.generate(T.campaign(1)),body=T.createBody(track),game=null,paused=true,overlayKind='home',countdown=0,wallStart=null,finishMs=0,acc=0,last=performance.now(),lastHud=0,dirty=true,rendered=false,fxUntil=0,menuSerial=0,drag=null,holdGas=false,holdBrake=false,touch=false,hiddenPause=false;
+let track=T.generate(T.campaign(1)),body=T.createBody(track),game=null,paused=true,overlayKind='home',countdown=0,wallStart=null,finishMs=0,acc=0,last=performance.now(),lastHud=0,dirty=true,rendered=false,fxUntil=0,menuSerial=0,drag=null,swipeTail=null,touch=false,hiddenPause=false;
 let keySet=new Set(),jumpQueued=false;
 const sounds={roll:audio('roll.wav',true),hit:audio('hit.wav'),fall:audio('fall.wav'),jump:audio('tunnel.wav'),finish:audio('finish.wav'),boost:audio('finish.wav')};
 function audio(name,loop=false){let a=new Audio('assets/audio/'+name);a.preload=loop?'auto':'metadata';a.loop=loop;return a;}
@@ -66,7 +66,7 @@ const soundtrack=createSoundtrack();
 function sfx(name){if(!settings.sound||!sounds[name])return;let a=sounds[name];a.volume=T.clamp(settings.sfx/100,0,1);try{a.currentTime=0;}catch{}play(a);}
 function audioSync(){let active=!!game&&!paused&&game.active&&!document.hidden;soundtrack.sync(settings.music&&active,settings.musicVolume/100,settings.musicTrack);
  if(settings.sound&&active&&countdown<=0&&body.ground&&body.speed>1&&body.phase==='run'){sounds.roll.volume=T.clamp(settings.sfx/100*(.13+.48*body.speed/track.d.maxSpeed),0,1);sounds.roll.playbackRate=T.clamp(.66+body.speed/track.d.maxSpeed*.78,.65,1.5);if(sounds.roll.paused)play(sounds.roll);}else sounds.roll.pause();}
-function releaseInput(){keySet.clear();jumpQueued=false;drag=null;holdGas=holdBrake=false;$('jumpBtn').classList.remove('active');$('gasBtn').classList.remove('active');$('brakeBtn').classList.remove('active');}
+function releaseInput(){keySet.clear();jumpQueued=false;const old=drag;drag=null;swipeTail=null;const stage=$('stage');if(old&&stage.hasPointerCapture?.(old.id))stage.releasePointerCapture(old.id);$('jumpBtn').classList.remove('active');}
 function draw(frameMs){if(!renderer)return;try{if(!renderer.render(track,body,settings,frameMs)){if(!$('view').hidden){$('view').hidden=true;$('fallback').hidden=false;renderer=window.RollboundRenderer.fallback($('fallback'));renderer?.render(track,body,settings);}}}catch(e){console.warn('Renderer failed, using compatibility view.',e);if(!$('view').hidden){$('view').hidden=true;$('fallback').hidden=false;renderer=window.RollboundRenderer.fallback($('fallback'));renderer?.render(track,body,settings);}}dirty=false;rendered=true;}
 function modal(html,kind='menu',klass=''){paused=true;overlayKind=kind;menuSerial++;releaseInput();$('overlay').hidden=false;$('modal').className='modal '+klass;$('modal').innerHTML=html;$('message').hidden=true;$('hazard').hidden=true;$('touchButtons').hidden=true;$('touchHint').hidden=true;audioSync();dirty=true;return menuSerial;}
 function closeModal(){if(!game?.active)return;paused=false;overlayKind='';$('overlay').hidden=true;releaseInput();last=performance.now();acc=0;updateHUD(true);audioSync();dirty=true;}
@@ -162,15 +162,65 @@ function ballMenu(){modal('<h2>Customize Ball</h2><div class="ball-editor"><div 
  const apply=()=>{settings.ballColor=$('ballColor').value;settings.pattern=$('pattern').value;$('ballPreview').style.setProperty('--ball',settings.ballColor);$('ballPreview').className='ball-preview '+settings.pattern;settingsSave();};$('ballColor').oninput=apply;$('pattern').onchange=apply;apply();button('back',home);}
 function settingsMenu(){modal('<h2>Settings</h2><div class="form-grid"><label class="field full">Speed units<select id="unit">'+options(['kmh','mph'],settings.speedUnit,['km/h','mph'])+'</select></label><label class="field">Sound volume<input id="sfx" type="range" min="0" max="100" value="'+settings.sfx+'"></label><label class="field">Music volume<input id="musicVolume" type="range" min="0" max="100" value="'+settings.musicVolume+'"></label><label class="field full">Music selection<select id="musicTrack">'+options(['shuffle',...MUSIC_TRACKS.map(t=>t.id)],settings.musicTrack,['Shuffle all six',...MUSIC_TRACKS.map(t=>t.title)])+'</select></label></div><label class="check"><input id="sound" type="checkbox" '+(settings.sound?'checked':'')+'> Sound effects</label><label class="check"><input id="music" type="checkbox" '+(settings.music?'checked':'')+'> Background music</label><button id="back" class="wide primary">Done</button>','settings');let apply=()=>{Object.assign(settings,{speedUnit:$('unit').value,sfx:+$('sfx').value,musicVolume:+$('musicVolume').value,musicTrack:$('musicTrack').value,sound:$('sound').checked,music:$('music').checked});settingsSave();updateHUD(true);};for(let id of ['unit','sfx','musicVolume','musicTrack','sound','music']){$(id).oninput=apply;$(id).onchange=apply;}button('back',()=>game?.active?pauseMenu():home());}
 function recordsMenu(){let rec=Object.entries(records).sort((a,b)=>b[1].date-a[1].date).slice(0,20);modal('<h2>Your Records</h2><div class="result-grid"><div><small>Campaign cleared</small><strong>'+Object.keys(progress.levels).length+' / 24</strong></div><div><small>Endless stages</small><strong>'+bestEndless.stages+'</strong></div></div><h3>Best track times</h3>'+(rec.length?'<table><thead><tr><th>Track</th><th>Best</th></tr></thead><tbody>'+rec.map(([code,r])=>'<tr><td><b>'+esc(cap(r.difficulty))+' · '+esc(themeName(r.theme))+'</b><br><span style="font-size:10px;color:#63817a">'+esc(code)+'</span></td><td>'+fmt(r.time)+'</td></tr>').join('')+'</tbody></table>':'<p>Complete a race to save a personal best.</p>')+'<button id="back" class="wide primary">Back</button>','records');button('back',home);}
-function helpMenu(){modal('<h2>How to Play</h2><p><b>Desktop:</b> <span class="kbd">A</span> <span class="kbd">D</span> or left/right steer. <span class="kbd">W</span> or up accelerates. <span class="kbd">S</span> or down brakes. <span class="kbd">Space</span> jumps. <span class="kbd">Esc</span> pauses.</p><p><b>Touch:</b> Press and drag left or right on the track to steer. Drag up to accelerate, down to brake, or use the on-screen buttons. Tap Jump to leap.</p><p>Gravity accelerates your ball downhill. Brake before tight turns. On later levels, open edges and split paths can send you off the track. Jump across marked gaps and over low barriers. Faster speeds and ramps increase jump distance. Missing a gap puts you just past it at low speed, with no extra penalty. Falling off the side restarts the current level and adds <b>five seconds</b>. Collect the turquoise arrow tokens for a temporary speed boost.</p><p><b>Track sharing:</b> Copy any track code from setup or results, then paste it into Custom Track to replay the identical course.</p><p>Ranked daily races use one UTC course and allow one attempt per Firebase account. The timer continues during pauses.</p><button id="back" class="wide primary">Back</button>','help');button('back',()=>game?.active?pauseMenu():home());}
+function helpMenu(){modal('<h2>How to Play</h2><p><b>Desktop:</b> <span class="kbd">A</span> <span class="kbd">D</span> or left/right steer. <span class="kbd">W</span> or up accelerates. <span class="kbd">S</span> or down brakes. <span class="kbd">Space</span> jumps. <span class="kbd">Esc</span> pauses.</p><p><b>Touch:</b> Swipe up to accelerate, down to brake, and left or right to steer. Swipe diagonally to combine speed and steering. Hold your finger after a swipe to maintain the input; lift it to coast. Quick flicks give a brief, fading input. Tap Jump with another finger to leap while steering.</p><p>Gravity accelerates your ball downhill. Brake before tight turns. On later levels, open edges and split paths can send you off the track. Jump across marked gaps and over low barriers. Faster speeds and ramps increase jump distance. Missing a gap puts you just past it at low speed, with no extra penalty. Falling off the side restarts the current level and adds <b>five seconds</b>. Collect the turquoise arrow tokens for a temporary speed boost.</p><p><b>Track sharing:</b> Copy any track code from setup or results, then paste it into Custom Track to replay the identical course.</p><p>Ranked daily races use one UTC course and allow one attempt per Firebase account. The timer continues during pauses.</p><button id="back" class="wide primary">Back</button>','help');button('back',()=>game?.active?pauseMenu():home());}
 function pauseMenu(){if(!game?.active){home();return;}let ranked=game.ranked;modal('<h2>Paused</h2><p>'+esc(modeNames[game.mode])+' · '+esc(modeInfo())+(ranked?' · Ranked timer continues':'')+'</p><div class="menu-list">'+mainMenuButton('Resume race','resume',true)+(!ranked?mainMenuButton('Restart track','restart'):'')+mainMenuButton('Settings','settings')+mainMenuButton('How to play','help')+mainMenuButton('Main menu','mainMenu')+'</div>','pause');bindMap({resume:closeModal,restart:()=>{let g={...game};startRace(track.spec,{...g,day:g.day});},settings:settingsMenu,help:helpMenu,mainMenu:home});}
-function input(){let left=keySet.has('arrowleft')||keySet.has('a'),right=keySet.has('arrowright')||keySet.has('d'),up=keySet.has('arrowup')||keySet.has('w'),down=keySet.has('arrowdown')||keySet.has('s');let dx=drag?drag.x-drag.x0:0,dy=drag?drag.y-drag.y0:0,jump=jumpQueued;jumpQueued=false;return {jump,steer:T.clamp((right?1:0)-(left?1:0)+dx/62,-1,1),gas:up||holdGas?1:T.clamp((-dy-10)/78,0,1),brake:down||holdBrake?1:T.clamp((dy-12)/75,0,1)};}
+// A floating touch control: the initial touch is its neutral point. Both axes
+// remain independent, so a diagonal swipe steers and accelerates/brakes together.
+function swipeAxes(d){
+ const dx=d.x-d.x0,dy=d.y-d.y0,range=d.range;
+ const axis=v=>Math.sign(v)*T.clamp((Math.abs(v)-6)/Math.max(1,range-6),0,1);
+ return {steer:axis(dx),gas:Math.max(0,axis(-dy)),brake:Math.max(0,axis(dy))};
+}
+function touchAxes(){
+ if(drag){
+  if(drag.touch)return swipeAxes(drag);
+  // Maintain the original mouse drag behavior on desktop.
+  const dx=drag.x-drag.x0,dy=drag.y-drag.y0;
+  return {steer:dx/62,gas:T.clamp((-dy-10)/78,0,1),brake:T.clamp((dy-12)/75,0,1)};
+ }
+ if(swipeTail){
+  const amount=T.clamp((swipeTail.end-performance.now())/swipeTail.duration,0,1);
+  if(amount>0)return {steer:swipeTail.steer*amount,gas:swipeTail.gas*amount,brake:swipeTail.brake*amount};
+  swipeTail=null;
+ }
+ return {steer:0,gas:0,brake:0};
+}
+function input(){
+ let left=keySet.has('arrowleft')||keySet.has('a'),right=keySet.has('arrowright')||keySet.has('d'),up=keySet.has('arrowup')||keySet.has('w'),down=keySet.has('arrowdown')||keySet.has('s');
+ let a=touchAxes(),jump=jumpQueued;jumpQueued=false;
+ return {jump,steer:T.clamp((right?1:0)-(left?1:0)+a.steer,-1,1),gas:up?1:a.gas,brake:down?1:a.brake};
+}
 window.addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(k==='escape'){e.preventDefault();if(overlayKind==='connecting')return;if(paused&&game?.active)closeModal();else if(game?.active)pauseMenu();else if(overlayKind!=='home')home();return;}if(paused||!game?.active||e.target?.matches('input,select,textarea'))return;if(['arrowleft','arrowright','arrowup','arrowdown','a','d','w','s',' '].includes(k)){e.preventDefault();if(k===' '&&!e.repeat&&!keySet.has(k)&&countdown<=0)jumpQueued=true;keySet.add(k);}if(k==='p')pauseMenu();});
 window.addEventListener('keyup',e=>keySet.delete(e.key.toLowerCase()));
-$('stage').addEventListener('pointerdown',e=>{if(paused||!game?.active||e.target.closest('button')||e.button>0)return;if(drag)return;touch=touch||e.pointerType==='touch';drag={id:e.pointerId,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY};$('stage').setPointerCapture?.(e.pointerId);e.preventDefault();});
-$('stage').addEventListener('pointermove',e=>{if(drag?.id===e.pointerId){drag.x=e.clientX;drag.y=e.clientY;e.preventDefault();}});
-for(let name of ['pointerup','pointercancel','lostpointercapture'])$('stage').addEventListener(name,e=>{if(drag?.id===e.pointerId)drag=null;});
-for(let [id,gas] of [['gasBtn',true],['brakeBtn',false]]){let a=$(id);a.addEventListener('pointerdown',e=>{a.setPointerCapture?.(e.pointerId);if(gas)holdGas=true;else holdBrake=true;a.classList.add('active');e.preventDefault();e.stopPropagation();});for(let k of ['pointerup','pointercancel','lostpointercapture'])a.addEventListener(k,e=>{if(gas)holdGas=false;else holdBrake=false;a.classList.remove('active');});}
+const driveSurface=$('stage');
+driveSurface.addEventListener('pointerdown',e=>{
+ if(paused||!game?.active||e.target.closest('button')||e.button>0||drag)return;
+ const isTouch=e.pointerType==='touch'||e.pointerType==='pen';
+ touch=touch||isTouch;swipeTail=null;
+ drag={id:e.pointerId,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,touch:isTouch,start:performance.now(),range:T.clamp(Math.min(driveSurface.clientWidth,driveSurface.clientHeight)*.17,48,82)};
+ driveSurface.setPointerCapture?.(e.pointerId);e.preventDefault();
+ if(isTouch)updateHUD();
+});
+driveSurface.addEventListener('pointermove',e=>{
+ if(drag?.id===e.pointerId){drag.x=e.clientX;drag.y=e.clientY;e.preventDefault();}
+});
+driveSurface.addEventListener('pointerup',e=>{
+ if(drag?.id!==e.pointerId)return;
+ const d=drag;drag=null;
+ if(Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)){d.x=e.clientX;d.y=e.clientY;}
+ const now=performance.now();
+ // Give a fast flick a short response even if it starts and ends between frames.
+ // Sustained drags stop immediately on release for precise cornering.
+ if(d.touch&&now-d.start<220&&!paused&&countdown<=0){
+  const a=swipeAxes(d);
+  if(Math.max(Math.abs(a.steer),a.gas,a.brake)>.15){
+   const duration=180;swipeTail={...a,duration,end:now+duration};
+  }
+ }
+});
+for(let name of ['pointercancel','lostpointercapture'])driveSurface.addEventListener(name,e=>{
+ if(drag?.id===e.pointerId){drag=null;swipeTail=null;}
+});
 const jumpButton=$('jumpBtn');
 jumpButton.addEventListener('pointerdown',e=>{if(!paused&&game?.active&&countdown<=0)jumpQueued=true;jumpButton.setPointerCapture?.(e.pointerId);jumpButton.classList.add('active');e.preventDefault();e.stopPropagation();});
 for(let k of ['pointerup','pointercancel','lostpointercapture'])jumpButton.addEventListener(k,()=>jumpButton.classList.remove('active'));
@@ -182,7 +232,7 @@ function tick(t){
   if(countdown>0){let before=Math.ceil(countdown);countdown=Math.max(0,countdown-dt);if(Math.ceil(countdown)!==before&&countdown>0)message(String(Math.ceil(countdown)),false,1.1);if(countdown<=0){if(wallStart===null)wallStart=performance.now();message('GO!',false,.68);acc=0;}}
   else{
    acc+=dt;let controls=acc>=1/120?input():null;while(acc>=1/120&&game.active){let ev=T.step(track,body,controls,1/120);controls.jump=false;acc-=1/120;
-    if(ev.hit)sfx('hit');if(ev.jump)sfx('jump');if(ev.boost){sfx('boost');message('SPEED BOOST',true,1.0);}if(ev.gapFall){sfx('fall');message('MISSED GAP',true,.65);}if(ev.gapReset)message('BACK ON TRACK',true,.72);if(ev.fall){sfx('fall');message('FALL · +5s',true,1.15);}if(ev.reset){countdown=.95;message('RETRY',true,.92);acc=0;break;}
+    if(ev.hit)sfx('hit');if(ev.jump)sfx('jump');if(ev.boost){sfx('boost');message('SPEED BOOST',true,1.0);}if(ev.gapFall){sfx('fall');message('MISSED GAP',true,.65);}if(ev.gapReset)message('BACK ON TRACK',true,.72);if(ev.fall){sfx('fall');message('FALL · +5s',true,1.15);}if(ev.reset){swipeTail=null;countdown=.95;message('RETRY',true,.92);acc=0;break;}
     if(ev.finish){finishRace();break;}
    }
   }
