@@ -403,6 +403,12 @@ APP_NAME_CATEGORIES = {
                  "Ship Captain and Crew Dice", "Ship Captain Crew Dice")
 }
 
+BOWLING_APPS = ("Pinfall", "Pinfall Bowling", "Pinfall 3D", "Pinfall 3D Bowling")
+for _name in BOWLING_APPS:
+    APP_NAME_ICONS[_name] = "🎳"
+    APP_NAME_CATEGORIES[_name] = ("Arcade & Action Games", "Sports Games")
+
+
 # Keyword rules. Longest keyword match wins.
 ICON_RULES = [('canadian', '🇨🇦'),
  ('canada', '🇨🇦'),
@@ -1907,9 +1913,11 @@ SUBCATEGORY_SEARCH_TAGS = {
 }
 
 
-def tags_for(rel_path: str, subcategory: str, meta: Dict[str, Any]) -> Tuple[str, ...]:
+def tags_for(rel_path: str, subcategory: str, meta: Dict[str, Any], icon: str = "") -> Tuple[str, ...]:
     derived = SUBCATEGORY_SEARCH_TAGS.get(subcategory, ())
     all_tags = list(meta.get("tags", [])) + list(derived)
+    if icon == "🎳" and subcategory == "Sports Games":
+        all_tags.append("bowling game")
     return tuple(dict((tag.casefold(), tag) for tag in all_tags).values())
 
 
@@ -2165,6 +2173,9 @@ def scan_files(
             suggested_title = page_title
         title = meta.get("title", suggested_title)
         stamp = git_timestamps.get(rel.casefold(), mtime)
+        icon = meta.get("icon") or icon_for_file(
+            rel, category, subcategory, page_title, meta.get("title", "")
+        )
         entries.append(
             FileEntry(
                 name=Path(rel).name,
@@ -2172,11 +2183,9 @@ def scan_files(
                 title=title,
                 category=category,
                 subcategory=subcategory,
-                icon=meta.get("icon") or icon_for_file(
-                    rel, category, subcategory, page_title, meta.get("title", "")
-                ),
+                icon=icon,
                 mtime=stamp, size=size, noindex=noindex,
-                tags=tags_for(rel, subcategory, meta),
+                tags=tags_for(rel, subcategory, meta, icon),
                 classification_source=method,
                 educational_override=meta.get("educational"),
                 canonical=meta.get("canonical", False),
