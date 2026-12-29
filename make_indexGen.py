@@ -19,6 +19,9 @@ What this version does differently:
 - Uses only the Python standard library (Git is optional for --recent-source git).
 - Keeps exact app overrides and secondary search tags in this Python file; no external catalog required.
 - Writes index_audit.json only when a problem needs review and removes stale clean reports.
+- Reviews generic or mismatched app icons, broad categories, and recently changed unreviewed entries.
+- Uses purpose-specific overrides for reviewed apps, including versioned folders.
+- Separates dice games from classic board games, with new racing, geography, astronomy and reference sections.
 - Classification works with the folder reorganization completed in November 2026.
 - Can build audit-only: python make_indexGen.py --audit-only
 - Can use committed timestamps: python make_indexGen.py --recent-source git
@@ -118,7 +121,7 @@ CUSTOM_ICONS = {'BillboardNumberOne.html': '🎵',
  'row_call.html': '📣',
  'antiSimon.html': '🔁',
  'CrazyJezzball.html': '⚪',
- 'drop67.html': '🎲',
+ 'drop67.html': '🧱',
  'ghost_vs_pacman.html': '👻',
  'LineDraw.html': '✏️',
  'pong.html': '🏓',
@@ -393,20 +396,154 @@ APP_NAME_ICONS = {
 
 # App-name category overrides are deliberately narrow, so a dice game is
 # categorized correctly even if it lives in a general arcade or card folder.
-DICE_GAME_CATEGORY = ("Strategy, Board & Logic Games", "Classic Board & Dice Games")
+DICE_GAME_CATEGORY = ("Strategy, Board & Logic Games", "Dice Games")
 APP_NAME_CATEGORIES = {
     name: DICE_GAME_CATEGORY
     for name in ("Piggy", "Piggy Dice", "Piggy Dice Game",
                  "Farkle", "Farkle Dice", "Farkle Dice Game",
                  "Shut the Box", "Shut the Box Dice",
                  "Ship Captain and Crew", "Ship Captain Crew",
-                 "Ship Captain and Crew Dice", "Ship Captain Crew Dice")
+                 "Ship Captain and Crew Dice", "Ship Captain Crew Dice", "Fifty",
+                 "Fifty Dice", "Fifty Dice Game", "Yahtzee")
 }
 
 BOWLING_APPS = ("Pinfall", "Pinfall Bowling", "Pinfall 3D", "Pinfall 3D Bowling")
 for _name in BOWLING_APPS:
     APP_NAME_ICONS[_name] = "🎳"
     APP_NAME_CATEGORIES[_name] = ("Arcade & Action Games", "Sports Games")
+
+
+# Manually reviewed site entries. A compact name matches the same app when
+# saved as a standalone file, a versioned folder, or a folder/index.html.
+# Use the embedded path catalog for any genuinely different app with the
+# same name. Keep icons and category overrides together in this section.
+ARCADE_CATEGORY = "Arcade & Action Games"
+STRATEGY_CATEGORY = "Strategy, Board & Logic Games"
+WORD_CATEGORY = "Word, Trivia & Quiz Games"
+SCIENCE_CATEGORY = "Science & Social Studies"
+REVIEWED_APP_GROUPS = [
+    (ARCADE_CATEGORY, "Simulation & Sandbox Games", {
+        "Pocket Mayor": "🏙️", "Domino Lab": "🁣", "Domino Simulator": "🁣",
+        "Domino Sandbox": "🁣", "Street Trader": "💰",
+    }),
+    (ARCADE_CATEGORY, "Sports Games", {
+        "Pong": "🏓", "Dirt Rush": "🏍️", "Bankshot": "🥌", "Rebound": "🥌",
+        "Home Run Derby": "⚾", "Skate Free": "🛹", "Snowboard Free": "🏂",
+        "Volley Clash": "🏐", "Arcade Volleyball": "🏐", "Pinfall": "🎳",
+        "Fairway Classic": "⛳", "Croquet Club": "🏑", "Cliff Dive": "🌊",
+        "Janky Mini Golf": "⛳", "Mini Golf": "⛳", "Neon Eight Pool": "🎱",
+    }),
+    (ARCADE_CATEGORY, "Platform & Runner Games", {
+        "Ball Runner": "🏃", "Parkour Runner": "🏃", "Summit Sprint": "🏔️",
+    }),
+    (ARCADE_CATEGORY, "Physics & Skill Games", {
+        "Timer Accuracy": "⏱️", "Juggling": "🤹", "Juggling Game": "🤹",
+        "Timber Tower": "🪵", "Bottle Flip": "🍾",
+    }),
+    (ARCADE_CATEGORY, "Tetris & Falling Blocks", {
+        "Twin Stack": "🧱", "Capsule Clash": "💊", "Drop 67": "🧱",
+        "Pool Ball Drop Stack": "🎱", "Multi Pool Ball Drop Stack": "🎱",
+        "Pool Ball Plus Minus Drop": "🎱",
+    }),
+    (ARCADE_CATEGORY, "Racing Games", {
+        "Rollbound": "🏁", "Airplane Race": "✈️", "Airplane Race Game": "✈️",
+    }),
+    (STRATEGY_CATEGORY, "Logic & Number Puzzles", {
+        "Match 3": "💎", "Classic Minesweeper": "💣", "Bomb Hunt Minesweeper": "💣",
+        "Little Mysteries": "🔎", "ShapeFit": "🧩", "Shape Fit": "🧩",
+        "Meowdoku": "🐱", "Klotski": "🧩", "Klotski Sliding Blocks": "🧩",
+        "One Peg Left": "🔴", "Hex Merge": "⬡",
+    }),
+    (STRATEGY_CATEGORY, "Abstract Strategy Games", {"Warheads SE": "💥", "Warheads": "💥"}),
+    (STRATEGY_CATEGORY, "Classic Board Games", {
+        "Checkers Game": "🔴", "Checkers": "🔴", "Snakes and Ladders": "🎲",
+    }),
+    (*DICE_GAME_CATEGORY, {name: "🎲" for name in APP_NAME_CATEGORIES
+                           if APP_NAME_CATEGORIES[name] == DICE_GAME_CATEGORY}),
+    (WORD_CATEGORY, "Memory Games", {"Simon Wheel Game": "🧠", "Anti Simon": "🧠"}),
+    (WORD_CATEGORY, "Word Games", {
+        "PolyCross": "🔤", "Poly Cross": "🔤", "Last Letters": "🔠",
+        "Double Cross": "🧩", "Palindrome Builder": "🔤", "Boggle Game": "🔤",
+    }),
+    (WORD_CATEGORY, "Trivia & Guessing Games", {
+        "Geography Trivia Game": "🌍", "Music Trivia Board": "🎵",
+    }),
+    ("Literacy & ELA", "Typing & Keyboarding", {"Typing Tetris": "⌨️"}),
+    ("Literacy & ELA", "Word Work Generators", {"Palindrome Lab": "🔤"}),
+    ("Math & Numeracy", "Skill Practice", {
+        "Divisibility Rules 2 to 10": "➗", "Divisibility Rules 2 10": "➗",
+    }),
+    ("Math & Numeracy", "Math Games", {
+        "Potion Panic": "🧪", "Rational Rift": "➗", "Shape Split": "📐",
+        "Shut Your Pie Hole": "🥧", "Coin Count Challenge": "🪙",
+        "Math Crossword": "🧩", "Cash Please": "💵",
+    }),
+    ("Math & Numeracy", "Concept Explorers & Lessons", {"Fraction Studio": "🍕"}),
+    (SCIENCE_CATEGORY, "Astronomy & Space", {
+        "Daylight Explorer": "☀️", "Moonlight Explorer": "🌙", "Shadow Explorer": "🌤️",
+        "Solar Explorer": "☀️", "Moon Phases Tutorial Quiz": "🌙",
+        "Sun & Moon Explorer": "🌗", "Sun and Moon Explorer": "🌗",
+        "Sun Moon Explorer": "🌗",
+    }),
+    (SCIENCE_CATEGORY, "Geography & Earth Science", {
+        "Time Zone Explorer": "🕒", "Timezone Explorer": "🕒", "Earth Explorer": "🌎",
+        "World Explorer": "🗺️", "Population Explorer": "👥",
+    }),
+    ("Music & Ear Training", "Music Analysis & Reference", {
+        "Music Explorer": "🎵", "Billboard Music Metadata": "🎵",
+        "Billboard Top 100 Analyzer": "🎵",
+    }),
+    ("Music & Ear Training", "MIDI & Music Creation", {"MIDI Drum Pattern Maker": "🥁"}),
+    ("Music & Ear Training", "Music Theory & Instruments", {"Harmonic Chord Builder": "🎹"}),
+    ("Art, Media & Creation", "Art & Image Tools", {
+        "Colouring Page Creator": "🖍️", "Coloring Page Creator": "🖍️",
+        "Ransom Letter Generator": "✂️",
+    }),
+    ("Teacher Tools", "Printable Generators", {
+        "Circle Graph Generator": "📊", "Graph Paper Generator": "📐",
+    }),
+    ("Teacher Tools", "Tournament & Event Management", {
+        "Tournament Creator": "🏆", "Tournament Bracket Maker": "🏆",
+    }),
+    ("Teacher Tools", "Classroom Management", {"Noise Meter": "🔊"}),
+    ("Utilities & Tools", "Audio & Video Tools", {
+        "YouTube Transcript Extractor": "📝", "YouTube Transcript App": "📝",
+    }),
+    ("Utilities & Tools", "Audio Tools", {"Audiobook Builder": "🎧"}),
+    ("Utilities & Tools", "Document & File Tools", {
+        "HEIC to JPG Batch Converter": "🖼️", "To JPEG Converter": "🖼️",
+    }),
+]
+for _category, _subcategory, _apps in REVIEWED_APP_GROUPS:
+    for _app, _icon in _apps.items():
+        APP_NAME_ICONS[_app] = _icon
+        APP_NAME_CATEGORIES[_app] = (_category, _subcategory)
+
+# Owner-confirmed audit resolutions. Exact app identities ensure these
+# icons and categories follow the apps even if their folders are moved.
+for _category, _subcategory, _apps in [
+    ("Math & Numeracy", "Math Generators", {"Alberta Math Review": "🧮"}),
+    ("Utilities & Tools", "Document & File Tools", {
+        "Local PDF Utility": "📑", "PowerPoint Compressor": "📊",
+    }),
+    ("Art, Media & Creation", "Creative Generators", {"NSFW Metal Band Name": "🤘"}),
+    (ARCADE_CATEGORY, "Classic Arcade", {
+        "Bouncing Balls Breaker": "🫧", "Drop Dash": "⬇️",
+        "Jak's Game The Amazing Spider Dude": "🕷️",
+        "NSFW Steady Stream": "💦", "Speed Tracer": "✏️",
+    }),
+    (STRATEGY_CATEGORY, "Mazes & Logic Puzzles", {"3D Maze Game": "🧩"}),
+]:
+    for _app, _icon in _apps.items():
+        APP_NAME_ICONS[_app] = _icon
+        APP_NAME_CATEGORIES[_app] = (_category, _subcategory)
+
+# Icon-only reviews keep the existing otherwise appropriate categories.
+APP_NAME_ICONS.update({
+    "RAFT Randomizer": "✍️", "Green Blade": "⚔️", "Red Light Green Light": "🚦",
+    "Fraction Archery": "🏹", "Fraction Archery Rational Numbers": "🏹",
+    "Spinning Wheel": "🎡", "Sixty Seven Drop": "🧱",
+})
 
 
 # Keyword rules. Longest keyword match wins.
@@ -631,7 +768,7 @@ SUBCATEGORY_ICONS = {
     "Math Facts & Operations": "⏱️",
     "Multiplication & Division": "✖️",
     "Number Sense & Problem Solving": "🔢",
-    "Math Games": "🎲",
+    "Math Games": "➗",
     "Science": "🔬",
     "Science Simulations & Labs": "🧪",
     "Social Studies": "🌎",
@@ -697,7 +834,15 @@ SUBCATEGORY_ICONS = {
     "Physics & Skill Games": "🎯",
     "Sports Games": "🏌️",
     "Abstract Strategy Games": "♟️",
-    "Classic Board & Dice Games": "🎲",
+    "Classic Board Games": "♟️",
+    "Dice Games": "🎲",
+    "Racing Games": "🏁",
+    "Astronomy & Space": "🌙",
+    "Geography & Earth Science": "🌎",
+    "Music Analysis & Reference": "🎵",
+    "Audio & Video Tools": "🎬",
+    "Tournament & Event Management": "🏆",
+    "Tetris & Falling Blocks": "🧱",
     "Logic & Number Puzzles": "🧩",
     "Tic-Tac-Toe & Connect Four": "❌",
     "Casino Games": "🎰",
@@ -798,15 +943,15 @@ EXACT_APP_CATEGORIES: Dict[str, Tuple[str, str]] = {
     "royal_felt_baccarat.html": ("Card & Table Games", "Casino Games"),
     "royal_felt_blackjack.html": ("Card & Table Games", "Casino Games"),
     "texas_holdem.html": ("Card & Table Games", "Casino Games"),
-    "snakes_and_ladders.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
-    "snakesandladders.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
-    "yahtzee.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
-    "piggy.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
-    "farkle.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
+    "snakes_and_ladders.html": ("Strategy, Board & Logic Games", "Classic Board Games"),
+    "snakesandladders.html": ("Strategy, Board & Logic Games", "Classic Board Games"),
+    "yahtzee.html": DICE_GAME_CATEGORY,
+    "piggy.html": DICE_GAME_CATEGORY,
+    "farkle.html": DICE_GAME_CATEGORY,
     "shut_the_box.html": DICE_GAME_CATEGORY,
     "ship_captain_and_crew.html": DICE_GAME_CATEGORY,
     "ship_captain_crew.html": DICE_GAME_CATEGORY,
-    "checkers_game.html": ("Strategy, Board & Logic Games", "Classic Board & Dice Games"),
+    "checkers_game.html": ("Strategy, Board & Logic Games", "Classic Board Games"),
     "retro_mahjongg.html": ("Strategy, Board & Logic Games", "Logic & Number Puzzles"),
     "jigsaw_puzzle.html": ("Strategy, Board & Logic Games", "Logic & Number Puzzles"),
     "tangram_puzzles.html": ("Strategy, Board & Logic Games", "Logic & Number Puzzles"),
@@ -890,7 +1035,18 @@ FOLDER_CATEGORY_PREFIXES: List[Tuple[str, str, str]] = [
     ("misc_games/chessgames/", "Strategy, Board & Logic Games", "Chess & Knight Games"),
     ("misc_games/connectfour/", "Strategy, Board & Logic Games", "Tic-Tac-Toe & Connect Four"),
     ("misc_games/tictactoegames/", "Strategy, Board & Logic Games", "Tic-Tac-Toe & Connect Four"),
-    ("misc_games/boardgames/", "Strategy, Board & Logic Games", "Classic Board & Dice Games"),
+    ("misc_games/boardgames/", "Strategy, Board & Logic Games", "Classic Board Games"),
+    ("misc_games/racinggames/", "Arcade & Action Games", "Racing Games"),
+    ("misc_games/physics_skill_games/", "Arcade & Action Games", "Physics & Skill Games"),
+    ("misc_games/platform_runner_games/", "Arcade & Action Games", "Platform & Runner Games"),
+    ("misc_games/simulation_sandbox_games/", "Arcade & Action Games", "Simulation & Sandbox Games"),
+    ("misc_games/racing_games/", "Arcade & Action Games", "Racing Games"),
+    ("subject_specific/science/astronomy/", "Science & Social Studies", "Astronomy & Space"),
+    ("subject_specific/science/geography/", "Science & Social Studies", "Geography & Earth Science"),
+    ("subject_specific/social_studies/geography/", "Science & Social Studies", "Geography & Earth Science"),
+    ("creative_tools/music/music_analysis/", "Music & Ear Training", "Music Analysis & Reference"),
+    ("utilities/audio_video/", "Utilities & Tools", "Audio & Video Tools"),
+    ("teacher_tools/tournament_event_management/", "Teacher Tools", "Tournament & Event Management"),
     ("misc_games/logicpuzzles/", "Strategy, Board & Logic Games", "Logic & Number Puzzles"),
     ("misc_games/strategy_games/", "Strategy, Board & Logic Games", "Abstract Strategy Games"),
     ("misc_games/mazes/", "Strategy, Board & Logic Games", "Mazes & Logic Puzzles"),
@@ -1209,6 +1365,7 @@ class FileEntry:
     canonical: bool = False
     size: int | None = None
     noindex: bool | None = None
+    page_title: str = ""
 
 
 @dataclass
@@ -1297,6 +1454,7 @@ BROAD_ICON_KEYWORDS = {
     "word",
     "game",
     "play",
+    "run", "runner", "stack", "count", "number", "facts", "letter",
 }
 
 BROAD_CATEGORY_TOKENS = {
@@ -1644,19 +1802,18 @@ def icon_for_file(rel_path: str, category: str, subcategory: str,
     informative title/filename/parent keywords, and category fallbacks.
     """
     base = Path(normalize_path(rel_path)).name
-    if is_dice_games_directory(rel_path):
+    if is_dice_games_directory(rel_path) or (category, subcategory) == DICE_GAME_CATEGORY:
         return safe_icon("🎲")
-    # A reviewed filename rule supersedes a conflicting older filename
-    # mapping; other exact filename overrides retain priority over titles.
+    # Reviewed app identities supersede older generic or filename icons.
     reviewed_file = next((APP_ICON_KEYS[key] for key in app_name_keys(base)
                           if key in APP_ICON_KEYS), None)
     if reviewed_file:
         return safe_icon(reviewed_file)
-    if base.casefold() in CUSTOM_ICONS_CASEFOLD:
-        return safe_icon(CUSTOM_ICONS_CASEFOLD[base.casefold()])
     reviewed = app_name_override(rel_path, page_title, display_title, APP_ICON_KEYS)
     if reviewed:
         return safe_icon(reviewed)
+    if base.casefold() in CUSTOM_ICONS_CASEFOLD:
+        return safe_icon(CUSTOM_ICONS_CASEFOLD[base.casefold()])
 
     sources = app_identity_sources(rel_path, page_title, display_title)
     # Only app-specific names may trigger these special icons, not broad
@@ -1697,7 +1854,7 @@ def icon_for_file(rel_path: str, category: str, subcategory: str,
 # No index_catalog.json file is required or read. The metadata below replaces
 # the former external catalog. Category precedence:
 # Dice Games directory > exact app > built-in exact path > filename >
-# built-in filename > reviewed app name > PE rules > folder >
+# reviewed app name > built-in filename > PE rules > folder >
 # built-in folder > legacy keyword fallbacks.
 # Title/tags/educational/canonical overrides merge folder < filename < app.
 
@@ -1899,7 +2056,14 @@ SUBCATEGORY_SEARCH_TAGS = {
     "Creative Writing & Prompts": ("writing", "creative writing", "prompts"),
     "Vocabulary & Spelling": ("spelling", "vocabulary"),
     "Casino Games": ("casino", "table game"),
-    "Classic Board & Dice Games": ("board game", "dice game", "table game"),
+    "Classic Board Games": ("board game", "table game"),
+    "Dice Games": ("dice", "dice game", "table game"),
+    "Racing Games": ("racing", "race", "sports"),
+    "Astronomy & Space": ("astronomy", "space", "sun", "moon"),
+    "Geography & Earth Science": ("geography", "earth", "maps"),
+    "Music Analysis & Reference": ("music", "analysis", "reference", "tempo", "key"),
+    "Audio & Video Tools": ("audio", "video", "transcript"),
+    "Tournament & Event Management": ("tournament", "brackets", "events"),
     "Sports Games": ("sports", "game"),
     "PE Lessons & Resources": ("PE", "physical education", "phys ed", "gym", "lesson plans"),
     "PE Assessments & Worksheets": ("PE", "physical education", "gym", "assessment", "worksheet", "rubric"),
@@ -2014,13 +2178,13 @@ def classify_with_source(rel_path: str, catalog: Catalog, page_title: str = "",
         return (*EXACT_PATH_CATEGORIES[rel], "built-in-path")
     if "category" in file_meta:
         return file_meta["category"], file_meta["subcategory"], "catalog-filename"
-    if filename in EXACT_APP_CATEGORIES:
-        return (*EXACT_APP_CATEGORIES[filename], "built-in-filename")
     reviewed_category = app_name_override(
         rel_path, page_title, display_title, APP_CATEGORY_KEYS
     )
     if reviewed_category:
         return (*reviewed_category, "app-name-override")
+    if filename in EXACT_APP_CATEGORIES:
+        return (*EXACT_APP_CATEGORIES[filename], "built-in-filename")
     # Explicit file overrides retain priority, but PE resources can live in
     # broad teacher, subject, generator or miscellaneous folders.
     pe = classify_pe(rel_path, " ".join(filter(None, (display_title, page_title))))
@@ -2066,7 +2230,9 @@ def is_educational(entry: FileEntry) -> bool:
         return False
     if filename in EDUCATIONAL_EXCLUDE_FILENAMES:
         return False
-    if "tetris" in filename or "tetris_games/" in rel_path:
+    if "tetris" in filename or "tetris_games/" in rel_path or any(
+        key == "typingtetris" for key in app_name_keys(entry.title)
+    ):
         return False
     if entry.educational_override is not None:
         return entry.educational_override
@@ -2173,8 +2339,8 @@ def scan_files(
             suggested_title = page_title
         title = meta.get("title", suggested_title)
         stamp = git_timestamps.get(rel.casefold(), mtime)
-        icon = meta.get("icon") or icon_for_file(
-            rel, category, subcategory, page_title, meta.get("title", "")
+        icon = ("🎲" if is_dice_games_directory(rel) else meta.get("icon")) or icon_for_file(
+            rel, category, subcategory, page_title, title
         )
         entries.append(
             FileEntry(
@@ -2186,7 +2352,7 @@ def scan_files(
                 icon=icon,
                 mtime=stamp, size=size, noindex=noindex,
                 tags=tags_for(rel, subcategory, meta, icon),
-                classification_source=method,
+                classification_source=method, page_title=page_title,
                 educational_override=meta.get("educational"),
                 canonical=meta.get("canonical", False),
             )
@@ -2863,7 +3029,7 @@ def find_identical_files(root: Path, entries: Sequence[FileEntry]) -> List[List[
 
 
 def audit_entries(root: Path, raw: Sequence[FileEntry], indexed: Sequence[FileEntry],
-                  catalog: Catalog, recent_source: str) -> Dict[str, Any]:
+                  catalog: Catalog, recent_source: str, recent_days: int = 7) -> Dict[str, Any]:
     """Find actionable issues without altering or deleting any application."""
     by_title: Dict[str, List[FileEntry]] = collections.defaultdict(list)
     counts: Dict[str, int] = collections.Counter()
@@ -2894,7 +3060,66 @@ def audit_entries(root: Path, raw: Sequence[FileEntry], indexed: Sequence[FileEn
     all_scanned_paths = {e.rel_path.casefold() for e in raw}
     stale_metadata = sorted(path for path in catalog.apps if path not in all_scanned_paths)
     suppressed = sorted(e.rel_path for e in raw if e.rel_path.casefold() not in indexed_paths)
+    # Review hints are not proof of a wrong category. Recent timestamps are
+    # a proxy for new or changed apps, not a historical first-seen database.
+    icon_review = []
+    category_review = []
+    recent_unreviewed = []
+    cutoff = time.time() - max(1, recent_days) * 86400
+    generic_icons = {safe_icon(x) for x in ("🏠", "📁", "📄", "🎮", "🕹️", "🛠️", "⚙️", "🧰")}
+    for entry in indexed:
+        rel = entry.rel_path
+        base = entry.name.casefold()
+        meta = effective_metadata(rel, catalog)
+        expected_icon = app_name_override(rel, entry.page_title, entry.title, APP_ICON_KEYS)
+        expected_category = app_name_override(rel, entry.page_title, entry.title, APP_CATEGORY_KEYS)
+        if is_dice_games_directory(rel):
+            expected_icon, expected_category = "🎲", DICE_GAME_CATEGORY
+        ico = safe_icon(entry.icon)
+        actual = (entry.category, entry.subcategory)
+        explicit_cat = entry.classification_source in (
+            "catalog-path", "built-in-path", "catalog-filename",
+            "built-in-filename", "app-name-override", "dice-games-directory")
+        explicit_icon = bool(meta.get("icon") or expected_icon or base in CUSTOM_ICONS_CASEFOLD)
+        item = {"path": rel, "title": entry.title, "category": entry.category,
+                "subcategory": entry.subcategory, "icon": entry.icon,
+                "classification_source": entry.classification_source}
+        reasons = []
+        if ico == "🏠":
+            reasons.append("home icon on an application")
+        elif ico in generic_icons and not explicit_icon:
+            reasons.append("generic icon; consider a specific app icon")
+        if actual == DICE_GAME_CATEGORY and ico != "🎲":
+            reasons.append("dice game without dice icon")
+        if ico == "🎲" and actual == ("Math & Numeracy", "Math Games") and not explicit_icon:
+            reasons.append("dice icon on a math game without an explicit dice rule")
+        if expected_icon and ico != safe_icon(expected_icon) and not meta.get("icon"):
+            reasons.append("icon differs from reviewed app rule")
+        # Only flag strongly suggestive icons, not general cross-subject icons
+        # (e.g. a target can be appropriate in both math and arcade games).
+        sports_icons = {"🎳", "🏌", "⛳", "🏐", "🏀", "⚾", "🏓", "🛹", "🏂", "🏍", "🥌"}
+        if (ico in sports_icons and entry.category == ARCADE_CATEGORY and
+                entry.subcategory not in ("Sports Games", "Racing Games") and not explicit_cat):
+            reasons.append("sports-themed icon in a non-sports arcade section; verify gameplay")
+        if reasons:
+            icon_review.append({**item, "reasons": reasons,
+                                "suggested_icon": expected_icon})
+        if expected_category and actual != expected_category and entry.classification_source not in (
+                "catalog-path", "catalog-filename", "built-in-path"):
+            category_review.append({**item, "reason": "category differs from reviewed app rule",
+                                    "suggested_category": expected_category[0],
+                                    "suggested_subcategory": expected_category[1]})
+        elif entry.subcategory == "Other Games" or entry.category == "Other / Unsorted":
+            category_review.append({**item, "reason": "broad fallback category; review purpose"})
+        if entry.mtime is not None and entry.mtime >= cutoff and not explicit_cat and not explicit_icon:
+            recent_unreviewed.append({**item, "reason": "recent app without reviewed icon or exact category"})
     warnings = []
+    if icon_review:
+        warnings.append(f"{len(icon_review)} app icon(s) need review")
+    if category_review:
+        warnings.append(f"{len(category_review)} app categorization(s) need review")
+    if recent_unreviewed:
+        warnings.append(f"{len(recent_unreviewed)} recent app(s) have no explicit icon/category review")
     if unclassified:
         warnings.append(f"{len(unclassified)} unclassified app(s) need review")
     if duplicate_groups:
@@ -2919,12 +3144,17 @@ def audit_entries(root: Path, raw: Sequence[FileEntry], indexed: Sequence[FileEn
             "unresolved_duplicate_title_groups": sum(not g["automatically_suppressed"] for g in duplicate_groups),
             "identical_content_groups": len(identical_groups),
             "legacy_rules_used": len(fallback), "stale_catalog_paths": len(stale_metadata),
+            "icon_review_count": len(icon_review), "category_review_count": len(category_review),
+            "recent_unreviewed_count": len(recent_unreviewed),
         },
         "category_counts": {cat: dict(sorted(subgroups.items())) for cat, subgroups in sorted(categories.items())},
         "classification_sources": dict(sorted(counts.items())),
         "warnings": warnings,
         "unclassified_paths": unclassified,
         "legacy_classified_paths": fallback,
+        "icon_review": icon_review,
+        "category_review": category_review,
+        "recent_unreviewed_apps": recent_unreviewed,
         "duplicate_titles": duplicate_groups,
         "identical_content": identical_groups,
         "suppressed_duplicate_paths": suppressed,
@@ -2944,6 +3174,8 @@ def audit_has_problems(report: Dict[str, Any]) -> bool:
         summary["unclassified"], summary["duplicate_title_groups"],
         summary["identical_content_groups"], summary["legacy_rules_used"],
         summary["stale_catalog_paths"], report["missing_index_targets"],
+        summary.get("icon_review_count", 0), summary.get("category_review_count", 0),
+        summary.get("recent_unreviewed_count", 0),
     ))
 
 
@@ -2979,6 +3211,7 @@ def print_audit(report: Dict[str, Any]) -> None:
     print(f"  Apps indexed: {summary['indexed']} | Education: {summary['educational']}")
     print(f"  Unclassified: {summary['unclassified']} | Duplicate titles: {summary['duplicate_title_groups']} | Byte duplicates: {summary['identical_content_groups']}")
     print(f"  Known duplicates hidden in index: {summary['suppressed_known_duplicates']} | Legacy fallback: {summary['legacy_rules_used']}")
+    print(f"  Icon review: {summary.get('icon_review_count', 0)} | Category review: {summary.get('category_review_count', 0)} | Recent unreviewed: {summary.get('recent_unreviewed_count', 0)}")
     for warning in report["warnings"]:
         print(f"  Review: {warning}")
     if not report["warnings"]:
@@ -3145,7 +3378,7 @@ def main() -> int:
     entries = sorted_entries(deduplicate_entries(raw_entries))
     issues_found = False
     if not args.no_audit or args.strict_audit or args.audit_only:
-        audit = audit_entries(root, raw_entries, entries, catalog, args.recent_source)
+        audit = audit_entries(root, raw_entries, entries, catalog, args.recent_source, args.recent_days)
         print_audit(audit)
         issues_found = audit_has_problems(audit)
     if not args.no_audit:
