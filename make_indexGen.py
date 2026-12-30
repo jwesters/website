@@ -430,7 +430,7 @@ REVIEWED_APP_GROUPS = [
         "Pong": "🏓", "Dirt Rush": "🏍️", "Bankshot": "🥌", "Rebound": "🥌",
         "Home Run Derby": "⚾", "Skate Free": "🛹", "Snowboard Free": "🏂",
         "Volley Clash": "🏐", "Arcade Volleyball": "🏐", "Pinfall": "🎳",
-        "Fairway Classic": "⛳", "Croquet Club": "🏑", "Cliff Dive": "🌊",
+        "Fairway Classic": "⛳", "Croquet Club": "🏑", "Cliff Dive": "🌊", "Golfbound": "🏌",
         "Janky Mini Golf": "⛳", "Mini Golf": "⛳", "Neon Eight Pool": "🎱",
     }),
     (ARCADE_CATEGORY, "Platform & Runner Games", {
